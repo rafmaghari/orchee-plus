@@ -206,6 +206,47 @@ test_stale_pool_base_refreshes_before_branching() {
   pass "a stale pooled worktree refreshes to current origin/main before a crew branch is created"
 }
 
+test_spawn_routes_panes_without_inheriting_the_terminal_home() {
+  local rec id kind target launch_log captured out variable
+  for kind in scout secondmate; do
+    id="route-$kind"
+    rec=$(make_case "$id" "$id")
+    read_case_record "$rec"
+    target="$HOME_DIR"
+    if [ "$kind" = secondmate ]; then
+      target="$CASE_DIR/secondmate"
+      mkdir -p "$target/bin" "$target/data"
+      printf '# Firstmate\n' > "$target/AGENTS.md"
+      printf '%s\n' "$id" > "$target/.fm-secondmate-home"
+      printf 'charter\n' > "$target/data/charter.md"
+      git -C "$target" init -q -b main
+      PROJECT_DIR=$target
+    fi
+    launch_log="$CASE_DIR/launch.log"
+    captured="$CASE_DIR/launch.env"
+    out=$(FM_FAKE_LAUNCH_LOG="$launch_log" run_spawn "$id" "/usr/bin/env > '$captured'" "--$kind")
+    expect_code 0 "$?" "$kind did not reach its launch"$'\n'"$out"
+    # Run the command the fake terminal received, in a shell that did not
+    # inherit the spawner's environment. No agent or real backend is started.
+    env -i PATH="$FAKEBIN_DIR:$PATH" HOME="$HOME_DIR/user-home" FM_HOME="$CASE_DIR/stale" \
+      OC_HOME="$CASE_DIR/stale" FM_STATE_OVERRIDE="$CASE_DIR/stale/state" \
+      OC_CONFIG_OVERRIDE="$CASE_DIR/stale/config" FM_ALLOW_EXTERNAL_HOME_OVERRIDES=1 \
+      bash "$launch_log" >/dev/null 2>&1 || fail "could not run the staged $kind launch"
+    grep -qxF "FM_HOME=$target" "$captured" || fail "the $kind got the wrong home"
+    if [ "$kind" = scout ]; then
+      grep -qxF "FM_STATE_OVERRIDE=$target/state" "$captured" || fail 'a scout must keep its own home state override'
+    else
+      for variable in FM_STATE_OVERRIDE FM_CONFIG_OVERRIDE FM_DATA_OVERRIDE FM_PROJECTS_OVERRIDE FM_ALLOW_EXTERNAL_HOME_OVERRIDES; do
+        grep -Eq "^$variable=.+" "$captured" && fail "the secondmate inherited $variable"
+      done
+    fi
+    if grep -Eq '^OC_(HOME|CONFIG_OVERRIDE)=.+' "$captured"; then
+      fail "the $kind kept stale OC routing variables"
+    fi
+    pass "the $kind launch routes to its selected home instead of the terminal server's home"
+  done
+}
+
 test_non_main_default_branch_refreshes_before_branching() {
   local rec id out status current branch_head
   id='pool-current-trunk-r2'
@@ -795,6 +836,7 @@ case "$cmd" in
   display-message)
     case "$text" in
       *pane_current_path*) cat "$world/$(window_name "$target").path" 2>/dev/null ;;
+      *window_panes*) printf '1:0\n' ;;
       *) printf 'firstmate\n' ;;
     esac
     ;;
@@ -951,31 +993,60 @@ SH
   pass "a refused polytoken launch leaves its per-id paths alone while another spawn holds the per-id lock"
 }
 
-# A launch on any harness other than polytoken keeps main's abort behavior: its
-# pre-publication claim is dropped under the allocation lock, but the window
-# it opened, and with it the slot's lease, stays for the operator to inspect.
-test_non_polytoken_refused_launch_keeps_its_window() {
-  local rec id out status slot_root world
-  id='pool-refused-codex-r1'
-  rec=$(make_originless_case refused-codex "$id")
-  read_case_record "$rec"
-  slot_root="$CASE_DIR/slots"
-  mkdir -p "$slot_root/1"
-  git -C "$PROJECT_DIR" worktree move "$POOL_DIR" "$slot_root/1/project"
-  printf '{"worktrees":[{"name":"1","path":"%s"}]}\n' "$slot_root/1/project" \
-    > "$slot_root/treehouse-state.json"
-  git -C "$slot_root/1/project" config remote.origin.fetch '+refs/heads/*:refs/remotes/origin/*'
-  world="$CASE_DIR/tmux-world"
-  install_pool_world_tmux "$FAKEBIN_DIR" "$world" "$slot_root"
-
-  out=$(run_spawn "$id" --harness codex --mode no-mistakes --yolo off)
-  status=$?
-  [ "$status" -ne 0 ] || fail "a codex launch on a slot with an unusable origin should refuse"
-  assert_contains "$out" "could not fetch origin" "the codex refusal message changed"$'\n'"$out"
-  [ ! -e "$HOME_DIR/state/$id.meta" ] || fail "the refused codex launch published a task record"
-  [ -e "$world/fm-$id.id" ] || fail "a non-polytoken refusal closed its window, unlike main"
-  [ ! -e "$slot_root/1/.fm-slot-owner" ] || fail "the refused codex launch left its slot claim"
-  pass "a non-polytoken launch refused after its slot claim keeps main's abort behavior"
+test_scout_fetch_failure_rolls_back_only_untouched_window() {
+  local rec id out status slot_root world scenario real_git
+  real_git=$(command -v git)
+  for scenario in clean edited recorded; do
+    id="pool-refused-scout-$scenario"
+    rec=$(make_case "refused-scout-$scenario" "$id")
+    read_case_record "$rec"
+    slot_root="$CASE_DIR/slots"
+    mkdir -p "$slot_root/1"
+    git -C "$PROJECT_DIR" worktree move "$POOL_DIR" "$slot_root/1/project"
+    POOL_DIR="$slot_root/1/project"
+    printf '{"worktrees":[{"name":"1","path":"%s"}]}\n' "$POOL_DIR" > "$slot_root/treehouse-state.json"
+    git -C "$POOL_DIR" remote set-url origin "file://$CASE_DIR/missing-origin.git"
+    world="$CASE_DIR/tmux-world"
+    install_pool_world_tmux "$FAKEBIN_DIR" "$world" "$slot_root"
+    # Simulate activity after the initial cleanliness check, while fetch runs.
+    printf '#!/usr/bin/env bash\n' > "$FAKEBIN_DIR/git"
+    printf 'real_git=%q\nslot=%q\nmeta=%q\nscenario=%q\n' \
+      "$real_git" "$POOL_DIR" "$HOME_DIR/state/$id.meta" "$scenario" >> "$FAKEBIN_DIR/git"
+    cat >> "$FAKEBIN_DIR/git" <<'SH'
+if [ "$1" = -C ] && [ "$2" = "$slot" ] && [ "$3" = fetch ]; then
+  case "$scenario" in
+    edited) printf 'user work\n' > "$slot/user-edit.txt" ;;
+    recorded) printf 'window=firstmate:fm-recorded\n' > "$meta" ;;
+  esac
+fi
+exec "$real_git" "$@"
+SH
+    chmod +x "$FAKEBIN_DIR/git"
+    out=$(run_spawn "$id" --scout)
+    status=$?
+    [ "$status" -ne 0 ] || fail "a scout with an unusable origin should refuse"
+    assert_contains "$out" "could not fetch origin" "the scout did not refuse at fetch"$'\n'"$out"
+    case "$scenario" in
+      clean)
+        [ ! -e "$HOME_DIR/state/$id.meta" ] || fail "the refused scout published task metadata"
+        [ ! -e "$world/fm-$id.id" ] || fail "fetch failure stranded the fresh scout window and lease"
+        [ ! -e "$slot_root/1/.fm-slot-owner" ] || fail "fetch failure stranded the slot claim"
+        git -C "$POOL_DIR" remote set-url origin "file://$CASE_DIR/origin.git"
+        out=$(run_spawn "$id" --scout)
+        expect_code 0 "$?" "same-ID retry could not launch after origin recovered"$'\n'"$out"
+        assert_grep "worktree=$POOL_DIR" "$HOME_DIR/state/$id.meta" "same-ID retry did not reacquire the only slot"
+        ;;
+      edited)
+        [ -e "$world/fm-$id.id" ] || fail "fetch failure closed a window with user edits"
+        assert_grep 'user work' "$POOL_DIR/user-edit.txt" 'the user edit did not survive'
+        ;;
+      recorded)
+        [ -e "$world/fm-$id.id" ] || fail "fetch failure closed a window with metadata"
+        assert_grep 'window=firstmate:fm-recorded' "$HOME_DIR/state/$id.meta" 'the published metadata did not survive'
+        ;;
+    esac
+    pass "scout fetch refusal preserves protected endpoints and makes the clean slot retryable ($scenario)"
+  done
 }
 
 # install_isolation_flip_git <fakebin> <worktree>: a git that answers every
@@ -1381,7 +1452,8 @@ test_remote_seeded_home_spawns_from_treehouse_pool
 test_pool_slot_claim_follows_the_spawn_outcome
 test_refused_launch_leaves_the_pool_for_a_retry_and_a_second_task
 test_refused_launch_spares_per_id_paths_under_a_contended_spawn_lock
-test_non_polytoken_refused_launch_keeps_its_window
+test_spawn_routes_panes_without_inheriting_the_terminal_home
+test_scout_fetch_failure_rolls_back_only_untouched_window
 test_treehouse_isolation_refusal_points_at_what_survives
 test_linked_spawning_home_rejects_primary_before_refresh
 test_stale_pool_base_refreshes_before_branching

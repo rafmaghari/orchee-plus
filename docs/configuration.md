@@ -50,6 +50,10 @@ These variables override individual operational directories for tests and specia
 | `FM_PROJECTS_OVERRIDE` | Local project clones |
 | `FM_CONFIG_OVERRIDE` | Local configuration |
 
+With an explicit `FM_HOME`, the operational command aliases, inbox, session start, and spawn refuse overrides that resolve outside that home, including symlink and `..` escapes.
+For an intentionally separate directory, set `FM_ALLOW_EXTERNAL_HOME_OVERRIDES=1` on that invocation; overrides inside the selected home need no opt-in.
+Spawned workers use the spawner's home and its deliberate overrides, while spawned secondmate supervisors use their own home without the parent's overrides or opt-in.
+
 ### Relative paths and lifecycle safety
 
 Before `fm-brief.sh`, `fm-spawn.sh`, or `fm-afk-launch.sh` saves a path or passes it to another process, it handles each applicable `FM_HOME`, `FM_STATE_OVERRIDE`, or `FM_DATA_OVERRIDE` directory as follows:

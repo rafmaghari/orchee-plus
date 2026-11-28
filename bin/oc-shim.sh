@@ -18,4 +18,7 @@ while IFS= read -r key; do
     OC_*) export "FM_${key#OC_}=${!key}" ;;
   esac
 done < <(compgen -e OC_)
+# shellcheck source=bin/fm-home-lib.sh
+. "$bin/fm-home-lib.sh"
+fm_home_guard_overrides || exit 1
 exec "$bin/fm-${name#oc-}" "$@"

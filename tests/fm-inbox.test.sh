@@ -58,6 +58,37 @@ count_wakes() {
   fi
 }
 
+# Explicit home selection refuses inherited overrides before saving a note.
+selected=$(make_home selected)
+other=$(make_home selected-sibling)
+mkdir -p "$other/projects" "$selected/state-local"
+ln -s "$other/state" "$selected/linked-state"
+for entry in "FM_STATE_OVERRIDE=$other/state" "FM_STATE_OVERRIDE=$selected/linked-state/new" \
+  "FM_STATE_OVERRIDE=$selected/../selected-sibling/state" "FM_DATA_OVERRIDE=$other/data" \
+  "FM_CONFIG_OVERRIDE=$other/config" "FM_PROJECTS_OVERRIDE=$other/projects"; do
+  if out=$(env FM_HOME="$selected" FM_STATE_OVERRIDE= FM_CONFIG_OVERRIDE= FM_DATA_OVERRIDE= \
+    FM_PROJECTS_OVERRIDE= FM_ALLOW_EXTERNAL_HOME_OVERRIDES= "$entry" "$INBOX_BIN" note 'must not be saved' 2>&1); then
+    fail "inbox accepted external ${entry%%=*} with an explicit FM_HOME: $out"
+  fi
+  assert_contains "$out" "${entry%%=*}" "refusal must name the override"
+  assert_contains "$out" "${entry#*=}" "refusal must name the override destination"
+  assert_contains "$out" "$selected" "refusal must name the selected home"
+done
+assert_equals 0 "$(count_notes "$selected")" 'refused calls must not write to the selected home'
+assert_equals 0 "$(count_notes "$other")" 'refused calls must not write to the other home'
+assert_equals 0 "$(count_wakes "$other")" 'refused calls must not wake the other home'
+(
+  cd "$selected"
+  FM_HOME=. FM_STATE_OVERRIDE=state-local FM_CONFIG_OVERRIDE='' FM_DATA_OVERRIDE='' FM_PROJECTS_OVERRIDE='' \
+    "$INBOX_BIN" note 'same home override'
+) >/dev/null || fail 'an explicit in-home relative override must still work'
+[ -d "$selected/state-local/inbox" ] || fail 'same-home override was not used'
+FM_HOME="$selected" FM_STATE_OVERRIDE="$other/state" FM_CONFIG_OVERRIDE='' FM_DATA_OVERRIDE='' \
+  FM_PROJECTS_OVERRIDE='' FM_ALLOW_EXTERNAL_HOME_OVERRIDES=1 "$INBOX_BIN" note 'intentional external override' >/dev/null \
+  || fail 'opt-in must retain deliberate external overrides'
+assert_equals 1 "$(count_notes "$other")" 'the opted-in command must use the external override'
+pass 'explicit homes refuse direct, symlinked and relative external overrides unless opted in'
+
 # --- human note path is unchanged without the new flags ---------------------
 
 home=$(make_home human)
@@ -75,7 +106,7 @@ pass "plain note, list, and wake stay on the historical human path"
 # A saved note whose wake fails still exits 1 for callers that omit the new flags.
 isolated="$TMP_ROOT/isolated"
 mkdir -p "$isolated/bin"
-cp "$INBOX_BIN" "$isolated/bin/fm-inbox.sh"
+cp "$INBOX_BIN" "$ROOT/bin/fm-home-lib.sh" "$isolated/bin/"
 chmod +x "$isolated/bin/fm-inbox.sh"
 home=$(make_home human-wake-fail)
 set +e
