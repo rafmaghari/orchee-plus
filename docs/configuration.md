@@ -1366,14 +1366,18 @@ The command defaults to a read-only plan, and both modes refuse any destination 
 After reviewing the plan, use `--apply` to copy missing files privately without overwriting existing imported files.
 Identical files are skipped, conflicts stop preflight, and incomplete copies can be retried against the same snapshot after resolving an I/O error.
 
-The allowlist covers preferences, the project registry, backlog and done archive, both learnings forms, the historical decisions ledger, and reports and evidence under `data/` or individual task directories.
-Selected settings are `backend`, `crew-harness`, `startup-memory-budget`, `calm`, and `backlog-backend`.
-It does not copy `state/`, project clones, generated task status, credentials, or hidden artifact files.
+By default (`--text-only`), import copies top-level Markdown, TOML, and JSON in `data/`, text in the `data/learnings/` tree, and direct Markdown, TXT, and JSON files strictly smaller than 1 MiB in each task directory.
+Task subdirectories and the legacy shared `data/reports/` and `data/evidence/` trees are not copied.
+Import also copies text settings in known config formats and the vetted extensionless settings, excluding hidden files, credential paths, and local policy.
+Copied text must be UTF-8 without NUL bytes.
 Both modes leave the destination's local brief include and all brief addenda in place; never move them aside to isolate imported memory.
-The default `--text-only` mode accepts UTF-8 Markdown, metadata, status, TOML, JSON, text, and logs (and the selected extensionless settings) up to 1 MiB, excluding NUL bytes.
-The plan prints the count and bytes skipped, and apply writes private references in `data/ARTIFACTS.md`, `data/artifacts-index.tsv` (relative path, absolute source path, bytes, mtime in epoch nanoseconds), and each affected task's `ARTIFACTS.md`.
-Keep the snapshot at the same path to resolve these references; the index does not copy skipped files.
-Use `--with-artifacts` only to opt into copying all selected files, including media and large files.
+
+The default import walks the original `data/` and `config/` trees read-only, including paths outside the copy scope, and never follows symlinks in the inventory.
+The plan prints copy and index counts and bytes; if the preview cannot inspect an entry, it warns that the totals are incomplete, and apply refuses an incomplete inventory.
+Apply writes a row per omitted file in `data/artifacts-index.tsv`: relative path, absolute source path, bytes, mtime in epoch nanoseconds, and reason (`subdir` for paths outside the copy scope, `media`, `too-large`, or `binary`).
+The reserved `data/ARTIFACTS.md` is a directory-level summary; each imported task with skipped files gets an `ARTIFACTS.md` pointer to its original directory.
+Keep the source at the same path to resolve these references; the index does not copy skipped files.
+Use `--with-artifacts` to keep the original selection: the fixed set of home notes and extensionless settings, the shared learnings, reports and evidence trees, and each task's `report.md` and evidence tree, without filtering media or large files.
 Review backlogged in-flight ownership, host-specific settings, project paths, and open decisions before starting the new home; the import does not adopt running tasks or replay decisions.
 
 ## External memory tiers (Memory layering section)
