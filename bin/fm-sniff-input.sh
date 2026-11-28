@@ -10,10 +10,24 @@ if [ "$#" != 1 ] || ! [[ "$url" =~ ^https://github\.com/([a-zA-Z0-9-]+)/([a-zA-Z
 fi
 repo=${BASH_REMATCH[1]}/${BASH_REMATCH[2]}
 number=${BASH_REMATCH[3]}
-pr=$(gh-axi api GET "/repos/$repo/pulls/$number" --full)
+forge_json() {
+  local reply encoded
+  # gh-axi emits TOON, not JSON. Request a scalar with a safe alphabet and
+  # accept only the complete, untruncated envelope before decoding it.
+  reply=$(gh-axi api GET "$1" --full --jq '@base64') || return
+  encoded=$(LC_ALL=C awk '
+    NR == 1 && $0 == "api_response:" { header=1 }
+    NR == 2 && /^  body: [A-Za-z0-9+\/=]+$/ { body=substr($0, 9) }
+    NR == 3 && $0 == "  truncated: false" { complete=1 }
+    END { if (NR != 3 || !header || !body || !complete) exit 1; print body }
+  ' <<< "$reply") || { echo 'error: missing or truncated GitHub API response' >&2; return 1; }
+  jq -Rcer '@base64d | fromjson' <<< "$encoded"
+}
+
+pr=$(forge_json "/repos/$repo/pulls/$number")
 base=$(jq -er --arg repo "$repo" 'select((.base.repo.full_name | ascii_downcase) == ($repo | ascii_downcase)) | .base.sha | select(test("^[a-f0-9]{40}$"))' <<< "$pr")
 head=$(jq -er '.head.sha | select(test("^[a-f0-9]{40}$"))' <<< "$pr")
-diff=$(gh-axi api GET "/repos/$repo/compare/$base...$head" --full)
+diff=$(forge_json "/repos/$repo/compare/$base...$head")
 # GitHub limits compare files to 300, even when commits are paginated.
 jq -e --arg repo "$repo" --arg base "$base" --arg head "$head" --arg url "$url" \
   --argjson pr "$pr" '
