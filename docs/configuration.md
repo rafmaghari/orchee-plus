@@ -1368,13 +1368,17 @@ Identical files are skipped, conflicts stop preflight, and incomplete copies can
 
 By default (`--text-only`), import copies top-level Markdown, TOML, and JSON in `data/`, text in the `data/learnings/` tree, and direct Markdown, TXT, and JSON files strictly smaller than 1 MiB in each task directory.
 Task subdirectories and the legacy shared `data/reports/` and `data/evidence/` trees are not copied.
-Import also copies text settings in known config formats and the vetted extensionless settings, excluding hidden files, credential paths, and local policy.
+Import also copies text settings in known config formats and the vetted extensionless settings, excluding hidden files and credential paths.
 Copied text must be UTF-8 without NUL bytes.
-Both modes leave the destination's local brief include and all brief addenda in place; never move them aside to isolate imported memory.
+The destination's brief policy is authoritative; if it has neither `config/brief-include.md` nor any `config/brief-addendum*.md`, the default import inherits those files from the source when they are text and strictly smaller than 1 MiB.
+The default import also inherits `config/gh-accounts` under the same text and size rules if that file is absent from the destination.
+Never move local policy aside to isolate imported memory.
 
 The default import walks the original `data/` and `config/` trees read-only, including paths outside the copy scope, and never follows symlinks in the inventory.
-The plan prints copy and index counts and bytes; if the preview cannot inspect an entry, it warns that the totals are incomplete, and apply refuses an incomplete inventory.
-Apply writes a row per omitted file in `data/artifacts-index.tsv`: relative path, absolute source path, bytes, mtime in epoch nanoseconds, and reason (`subdir` for paths outside the copy scope, `media`, `too-large`, or `binary`).
+Preview and apply refuse unreadable source notes or unscannable directories that may contain notes before publishing anything.
+Inaccessible entries outside the copy scope do not stop the import and are counted separately; totals exclude unknown bytes and any undiscoverable descendants.
+Apply writes omitted artifacts to `data/artifacts-index.tsv`: relative path, absolute source path, bytes, mtime in epoch nanoseconds, and reason (`subdir` for paths outside the copy scope, `media`, `too-large`, `binary`, or `inaccessible`).
+Rows marked `inaccessible` have blank bytes and mtime.
 The reserved `data/ARTIFACTS.md` is a directory-level summary; each imported task with skipped files gets an `ARTIFACTS.md` pointer to its original directory.
 Keep the source at the same path to resolve these references; the index does not copy skipped files.
 Use `--with-artifacts` to keep the original selection: the fixed set of home notes and extensionless settings, the shared learnings, reports and evidence trees, and each task's `report.md` and evidence tree, without filtering media or large files.
