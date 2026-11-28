@@ -5,7 +5,17 @@ set -eu
 
 TMP_ROOT=$(fm_test_tmproot fm-brain-import)
 FM_TEST_CLEANUP_DIRS+=("$TMP_ROOT")
-trap fm_test_cleanup EXIT
+cleanup_import_fixtures() {
+  local path
+  for path in 'permission source/data/widget/evidence/no-traverse' \
+    'permission source/data/widget/evidence/clip.mp4' 'blocked source/data/durable.md'; do
+    if [ -e "$TMP_ROOT/$path" ]; then
+      chmod u+rwx "$TMP_ROOT/$path"
+    fi
+  done
+  fm_test_cleanup
+}
+trap cleanup_import_fixtures EXIT
 SOURCE="$TMP_ROOT/old home"
 TARGET="$TMP_ROOT/staged home"
 IMPORT="$ROOT/bin/fm-brain-import.py"
@@ -216,8 +226,98 @@ PY
   pass 'artifact indexes reference old-home files without copying them and can be rerun'
 }
 
+test_inaccessible_artifacts() {
+  local source="$TMP_ROOT/permission source" target="$TMP_ROOT/permission target" out
+  local evidence="$source/data/widget/evidence"
+  mkdir -p "$evidence/no-traverse" "$target"
+  printf 'Task report\n' > "$source/data/widget/report.md"
+  printf 'result\n' > "$evidence/no-traverse/result.txt"
+  printf 'clip\n' > "$evidence/clip.mp4"
+  chmod 600 "$evidence/no-traverse"
+  chmod 000 "$evidence/clip.mp4"
+  [ ! -x "$evidence/no-traverse" ] && [ ! -r "$evidence/clip.mp4" ] || fail 'permission fixture is readable'
+
+  out=$(python3 "$IMPORT" "$source" "$target" --dry-run) || fail 'inaccessible artifacts blocked preview'
+  [ -z "$(find "$target" -mindepth 1 -print)" ] || fail 'preview wrote to destination'
+  out=$(python3 "$IMPORT" "$source" "$target" --apply 2>&1) || fail "inaccessible artifacts blocked apply: $out"
+  assert_contains "$out" 'inaccessible: 2' 'summary must count inaccessible entries separately'
+  cmp -s "$source/data/widget/report.md" "$target/data/widget/report.md" || fail 'task report was not copied'
+  python3 - "$source" "$target" <<'PY' || fail 'inaccessible entries must be indexed without bytes or mtime'
+import csv
+from pathlib import Path
+import sys
+source, target = (Path(p).resolve() for p in sys.argv[1:])
+with (target / 'data/artifacts-index.tsv').open(newline='') as stream:
+    rows = list(csv.DictReader(stream, delimiter='\t'))
+assert rows == [
+    {'relative_path': p, 'absolute_source_path': str(source / p),
+     'bytes': '', 'mtime_ns': '', 'reason': 'inaccessible'}
+    for p in ('data/widget/evidence/clip.mp4', 'data/widget/evidence/no-traverse/result.txt')
+], rows
+PY
+  [ ! -e "$target/data/widget/evidence" ] || fail 'task evidence was copied'
+  out=$(python3 "$IMPORT" "$source" "$target" --apply) || fail 'unreadable artifact index was not reusable'
+  assert_contains "$out" '0 files to copy' 'rerun must not recopy notes'
+  pass 'inaccessible artifact entries are indexed without aborting preview or apply'
+}
+
+test_unreadable_note() {
+  local source="$TMP_ROOT/blocked source" target="$TMP_ROOT/blocked target" flag out
+  mkdir -p "$source/data" "$target"
+  printf 'Readable\n' > "$source/data/backlog.md"
+  printf 'Unreadable\n' > "$source/data/durable.md"
+  chmod 000 "$source/data/durable.md"
+  [ ! -r "$source/data/durable.md" ] || fail 'permission fixture is readable'
+  for flag in --dry-run --apply; do
+    out=$(python3 "$IMPORT" "$source" "$target" "$flag" 2>&1) && fail "$flag accepted an unreadable durable note"
+    assert_contains "$out" 'Permission denied' 'refusal must explain the permission error'
+    assert_contains "$out" 'data/durable.md' 'refusal must name the note'
+    [ -z "$(find "$target" -mindepth 1 -print)" ] || fail "$flag published before preflight passed"
+  done
+  pass 'unreadable durable notes fail preview and apply without publishing anything'
+}
+
+test_inherit_config() {
+  local source="$TMP_ROOT/config source" target="$TMP_ROOT/config target" out file
+  mkdir -p "$source/config" "$target"
+  for file in brief-include.md brief-addendum.md brief-addendum-team.md gh-accounts; do
+    printf 'Source %s\n' "$file" > "$source/config/$file"
+  done
+  printf 'not a real secret\n' > "$source/config/secret.md"
+  printf '\0binary' > "$source/config/brief-addendum-binary.md"
+  dd if=/dev/zero bs=1048576 count=1 2>/dev/null | tr '\000' x > "$source/config/brief-addendum-large.md"
+  out=$(python3 "$IMPORT" "$source" "$target" --apply) || fail 'fresh config apply failed'
+  assert_contains "$out" 'brief policy: copied' 'summary must report inherited brief policy'
+  for file in brief-include.md brief-addendum.md brief-addendum-team.md gh-accounts; do
+    cmp -s "$source/config/$file" "$target/config/$file" || fail "missing or invalid inherited config: $file"
+  done
+  for file in secret.md brief-addendum-binary.md brief-addendum-large.md; do
+    [ ! -e "$target/config/$file" ] || fail "copied ineligible config: $file"
+  done
+  out=$(python3 "$IMPORT" "$source" "$target" --apply) || fail 'inherited config rerun failed'
+  assert_contains "$out" '0 files to copy' 'rerun must not recopy config'
+  pass 'fresh destinations get eligible brief policy and account mapping but not secrets'
+}
+
+test_keep_config() {
+  local source="$TMP_ROOT/local-policy source" target="$TMP_ROOT/local-policy target" out
+  mkdir -p "$source/config" "$target/config"
+  printf 'Foreign policy\n' > "$source/config/brief-addendum.md"
+  printf 'Foreign include\n' > "$source/config/brief-include.md"
+  printf 'foreign-map\n' > "$source/config/gh-accounts"
+  printf 'Local policy\r\n\n' > "$target/config/brief-addendum.md"
+  printf 'local-map\n' > "$target/config/gh-accounts"
+  out=$(python3 "$IMPORT" "$source" "$target" --apply) || fail 'apply with local policy failed'
+  printf 'Local policy\r\n\n' | cmp -s - "$target/config/brief-addendum.md" || fail 'local addendum changed'
+  printf 'local-map\n' | cmp -s - "$target/config/gh-accounts" || fail 'local account map changed'
+  [ ! -e "$target/config/brief-include.md" ] || fail 'foreign policy was mixed into local policy'
+  assert_contains "$out" 'brief policy: kept destination' 'summary must report preserved policy'
+  pass 'existing local brief policy and account mapping remain byte-identical'
+}
+
 if [ "$#" -gt 0 ]; then
   fm_test_run "$@"
 else
-  fm_test_run test_import test_refusals test_notes_only test_artifact_index
+  fm_test_run test_import test_refusals test_notes_only test_artifact_index \
+    test_inaccessible_artifacts test_unreadable_note test_inherit_config test_keep_config
 fi
