@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -eu
 if [ "$#" -eq 0 ]; then
-  for case_name in health preflight temp; do bash "$0" "$case_name"; done
+  for case_name in health preflight temp node-path; do bash "$0" "$case_name"; done
   exit 0
 fi
 # shellcheck source=tests/fixtures.sh
@@ -26,6 +26,17 @@ export PANE_RECORD="$fixture/invocations" PANE_MODE="${1:-health}"
 # This pane executes the real startup wrapper; the recording-only tmux stub
 # must not synthesize a receipt for a process it did not launch.
 export PANE_PATH="$fake:$PATH" FM_FAKE_PI_RECEIPT=0
+# Model `#!/usr/bin/env node` without depending on a system Node or Pi.
+# A fresh pane sees the old Node first, but the spawner can run this Pi.
+new_node_dir="$fixture/new node's bin"
+if [ "$PANE_MODE" = node-path ]; then
+  old_node_dir="$fixture/old-node"
+  mkdir "$old_node_dir" "$new_node_dir"
+  printf '%s\n' '#!/bin/sh' 'echo ERR_REQUIRE_ESM >&2' 'exit 1' > "$old_node_dir/node"
+  printf '%s\n' '#!/bin/sh' 'exec /bin/bash "$@"' > "$new_node_dir/node"
+  chmod +x "$old_node_dir/node" "$new_node_dir/node"
+  export PATH="$new_node_dir:$PATH" PANE_PATH="$old_node_dir:$PANE_PATH"
+fi
 cat > "$fake/tmux" <<'SH'
 #!/usr/bin/env bash
 set -eu
@@ -47,8 +58,12 @@ if [ "$1" = send-keys ]; then
 fi
 exec "$(dirname "$0")/tmux-stub" "$@"
 SH
-cat > "$fake/pi" <<'SH'
-#!/usr/bin/env bash
+if [ "$PANE_MODE" = node-path ]; then
+  printf '%s\n' '#!/usr/bin/env node' > "$fake/pi"
+else
+  printf '%s\n' '#!/usr/bin/env bash' > "$fake/pi"
+fi
+cat >> "$fake/pi" <<'SH'
 case "$1" in
   --help) exit 0 ;;
   --version)
@@ -57,7 +72,7 @@ case "$1" in
     exit $? ;;
 esac
 printf 'launch:%s:%s\n' "$PATH" "$GOTMPDIR" >> "$PANE_RECORD"
-if [ "$PANE_MODE" = temp ]; then
+if [ "$PANE_MODE" = temp ] || [ "$PANE_MODE" = node-path ]; then
   # Stay alive through the assertion, not for a guessed startup interval.
   for ((poll=0; poll<300; poll++)); do
     [ ! -e "$PANE_RECORD.release" ] || break
@@ -104,5 +119,14 @@ case "$PANE_MODE" in
     assert_contains "$(< "$PANE_SCRIPT.source")" "$tasktmp/launch/" 'launch file did not stage under TMPDIR'
     [ ! -e "/tmp/fm-$id" ] || fail 'fixed task root created under /tmp'
     pass 'healthy Pi launches; task temp and staged launch both follow a TMPDIR with spaces'
+    ;;
+  node-path)
+    [ "$rc" = 0 ] || fail "Pi did not launch with the spawner's Node: $out"
+    for phase in version launch; do
+      prefix="$phase:$new_node_dir:$old_node_dir:"
+      record=$(awk -v phase="$phase:" 'index($0, phase) == 1 {print; exit}' "$PANE_RECORD")
+      [[ "$record" == "$prefix"* ]] || fail "Pi $phase did not prepend the spawner's Node directory to the pane PATH: $record"
+    done
+    pass "Pi prepends the spawner's Node for both the version probe and launch"
     ;;
 esac
