@@ -150,6 +150,10 @@
       "audience": "agent-runtime"
     },
     {
+      "path": ".agents/skills/cleanup/SKILL.md",
+      "audience": "agent-runtime"
+    },
+    {
       "path": ".agents/skills/diagnostic-reasoning/SKILL.md",
       "audience": "agent-runtime"
     },
@@ -171,6 +175,10 @@
     },
     {
       "path": ".agents/skills/fmx-respond/SKILL.md",
+      "audience": "agent-runtime"
+    },
+    {
+      "path": ".agents/skills/grill/SKILL.md",
       "audience": "agent-runtime"
     },
     {
