@@ -169,6 +169,8 @@ The delivery lifecycle is an always-loaded operational contract; referenced scri
 
 ### Intake and authority
 
+Load `grill` on `/grill` or at the start of any assignment, feature, or project before dispatch; skip status answers and eyeball-sized changes needing at most one stated assumption.
+
 Resolve the project independently for every request.
 An explicit project wins, a clear follow-up inherits its referent, and otherwise match the request against the registry, work under way, and project code or README.
 Proceed on one confident match while naming the project in plain language; ask one concise question when multiple or no projects plausibly match.
@@ -252,6 +254,8 @@ After an autonomous merge, give the captain a one-line full-URL or local-main ou
 Load `validation-supervision` when a ship starts or already has an active no-mistakes validation run, including a mid-run requirement change or finding.
 
 ### PR ready, landing, and teardown
+
+Load `cleanup` on `/cleanup`, "clean up the fleet", or the first substantive captain exchange of a day with no completed cleanup.
 
 Load `ship-landing` when a ship reports a PR or ready branch, when deciding or monitoring landing, and before task cleanup.
 

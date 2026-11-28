@@ -161,6 +161,10 @@
 #          restore a tangled primary checkout itself, while an unlocked one is
 #          told to leave that work to the lock holder. Unset/0 (the default)
 #          keeps detect-only meaning unlocked, exactly as before.
+#        fm-bootstrap.sh record-hygiene
+#          Inspect this home's records and in-flight backlog only, even without
+#          config/record-hygiene. Never run startup sweeps or archive status logs.
+#          Exit 1 if state is unavailable, 2 if given any extra argument.
 #        fm-bootstrap.sh install <tool>...
 #          Install the named tools (only ones the captain approved).
 #        fm-bootstrap.sh lavish-compatible
@@ -232,6 +236,19 @@ DATA="${FM_DATA_OVERRIDE:-$FM_HOME/data}"
 # is not always a local pid.
 # shellcheck source=bin/fm-session-lock-lib.sh disable=SC1091
 . "$SCRIPT_DIR/fm-session-lock-lib.sh"
+
+# shellcheck source=bin/fm-record-hygiene-lib.sh
+. "$SCRIPT_DIR/fm-record-hygiene-lib.sh"
+
+if [ "${1:-}" = record-hygiene ]; then
+  [ "$#" -eq 1 ] || { echo 'usage: fm-bootstrap.sh record-hygiene' >&2; exit 2; }
+  if [ ! -d "$STATE" ] || [ ! -r "$STATE" ] || [ ! -x "$STATE" ]; then
+    echo 'RECORD_HYGIENE: state directory unavailable' >&2
+    exit 1
+  fi
+  FM_BOOTSTRAP_DETECT_ONLY=1 record_hygiene_report
+  exit $?
+fi
 
 # Network-phase selection (see the header). An unrecognized value resolves to
 # `all` so a malformed override runs every step rather than silently dropping a
@@ -1664,9 +1681,6 @@ treehouse_pool_report() {
   [ "$pool_count" -eq 0 ] || echo "TREEHOUSE_POOL_REPORT: scanned $pool_count pools under $root"
   rm -f "$records"
 }
-
-# shellcheck source=bin/fm-record-hygiene-lib.sh
-. "$SCRIPT_DIR/fm-record-hygiene-lib.sh"
 
 detect_local_config() {
   # Opt-in only: without the flag bootstrap reads no Treehouse state.
