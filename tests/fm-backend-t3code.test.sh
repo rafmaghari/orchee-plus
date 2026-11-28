@@ -20,7 +20,8 @@ unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0 GIT_CONFIG_PARAMETERS
 
 command -v node >/dev/null 2>&1 || { echo "skip: node absent"; exit 0; }
 
-TMP_ROOT=$(fm_test_tmproot fm-backend-t3code-tests)
+TMP_ROOT=$(fm_test_tmproot fm-backend-t3code-tests) || exit 1
+export TMPDIR="$TMP_ROOT"
 FAKEBIN=$(fm_fakebin "$TMP_ROOT")
 # Lifecycle cases install their own recording stub before this dependency stub.
 fm_fake_exit0 "$FAKEBIN" treehouse
@@ -28,33 +29,19 @@ export PATH="$FAKEBIN:$PATH"
 t3_fake_start "$TMP_ROOT/server"
 WATCH_PID=
 PROVIDER_PID=
-# fm-spawn.sh creates each task's /tmp/fm-<id> outside TMP_ROOT, so every id a
-# case spawns is recorded (t3_task_id) and its directory removed on exit.
-T3_TASK_IDS="$TMP_ROOT/task-ids"
 cleanup() {
-  local pid id
+  local pid
   for pid in "$WATCH_PID" "$PROVIDER_PID"; do
     [ -n "$pid" ] || continue
     kill "$pid" 2>/dev/null || true
     wait "$pid" 2>/dev/null || true
   done
-  if [ -f "$T3_TASK_IDS" ]; then
-    while IFS= read -r id; do
-      [ -z "$id" ] || rm -rf "/tmp/fm-$id"
-    done < "$T3_TASK_IDS"
-  fi
   t3_fake_stop
   fm_test_cleanup
 }
 trap cleanup EXIT
-t3_task_id() {  # <id>
-  printf '%s\n' "$1" >> "$T3_TASK_IDS"
-}
-# Concurrent runs of this suite share /tmp, so every case id carries this
-# run's tag; the EXIT cleanup then removes only directories this run created.
 T3_RUN=$(printf '%05x%04x' "$(( $$ % 1048576 ))" "$RANDOM")
-t3_uid() {  # <base> -> <base><run-tag>, recorded for cleanup
-  t3_task_id "$1$T3_RUN"
+t3_uid() {  # <base> -> <base><run-tag>
   printf '%s' "$1$T3_RUN"
 }
 # A claude spawn writes workspace trust into the launching user's own store
@@ -1558,7 +1545,10 @@ test_spawn_leases_slot_creates_thread_and_starts_launch_turn() {
   local settings="$wt/.claude/settings.local.json"
   [ "$(t3_json_field "$settings" 'Object.keys(d.hooks).sort().join(" ")')" = "SessionEnd Stop StopFailure UserPromptSubmit" ] \
     || fail "the env merge must keep the busy hooks, got hooks '$(t3_json_field "$settings" 'Object.keys(d.hooks || {})')'"
-  [ "$(t3_json_field "$settings" 'd.env.GOTMPDIR')" = "/tmp/fm-$id/gotmp" ] || fail "settings env must carry GOTMPDIR, got '$(t3_json_field "$settings" 'd.env')'"
+  local task_tmp
+  task_tmp=$(awk -F= '/^tasktmp=/ { sub(/^[^=]*=/, ""); print; exit }' "$state/$id.meta")
+  case "$task_tmp" in "$TMPDIR"/fm-"$id"+*) ;; *) fail "task temp escaped TMPDIR: $task_tmp" ;; esac
+  [ "$(t3_json_field "$settings" 'd.env.GOTMPDIR')" = "$task_tmp/gotmp" ] || fail "settings env must carry the recorded GOTMPDIR"
   [ "$(t3_json_field "$settings" 'd.env.FM_TASK_ID')" = "$id" ] || fail "a ship worker's settings env must carry FM_TASK_ID"
   [ "$(t3_json_field "$settings" 'd.env.FM_TASK_INBOX')" = "$state/$id.inbox" ] || fail "a ship worker's settings env must carry its steering inbox"
   [ "$(t3_json_field "$settings" 'd.env.FM_HOME')" = "$CASE_DIR/home" ] || fail "a ship worker's settings env must carry the active home"
