@@ -786,6 +786,9 @@ case "${1:-}" in
 esac
 
 FM_ROOT="${FM_ROOT_OVERRIDE:-$(cd "$SCRIPT_DIR/.." && pwd)}"
+# shellcheck source=bin/fm-home-lib.sh
+. "$SCRIPT_DIR/fm-home-lib.sh"
+fm_home_guard_overrides || exit 1
 FM_HOME="${FM_HOME:-${FM_ROOT_OVERRIDE:-$FM_ROOT}}"
 
 # shellcheck source=bin/fm-tasks-axi-lib.sh
@@ -4900,6 +4903,23 @@ freshen_spawn_worktree_base() { # <worktree> <base-branch> <project> <mode>; 2 w
   fi
 }
 
+spawn_tmux_rollback_refresh() { # <pre-refresh HEAD>
+  local before=$1 observed status
+  # Use the exact id minted by new-window, never a reusable window name.
+  case "$WID" in @*) ;; *) return 1 ;; esac
+  case "${WID#@}" in ''|*[!0-9]*) return 1 ;; esac
+  [ -n "$before" ] && [ "$SPAWN_LAUNCH_SENT" = 0 ] || return 1
+  observed=$(spawn_current_path "$WID") && [ -n "$observed" ] &&
+    [ "$(real_path_or_raw "$observed")" = "$(real_path_or_raw "$WT")" ] || return 1
+  [ "$(tmux display-message -p -t "$WID" '#{window_panes}:#{window_active_sessions}')" = 1:0 ] || return 1
+  [ "$(git -C "$WT" rev-parse --verify HEAD 2>/dev/null)" = "$before" ] || return 1
+  git -C "$WT" symbolic-ref --quiet HEAD >/dev/null 2>&1 && return 1
+  status=$(git -C "$WT" status --porcelain --untracked-files=all --ignore-submodules=none) || return 1
+  [ -z "$status" ] && [ ! -e "$STATE/$ID.meta" ] && [ ! -L "$STATE/$ID.meta" ] || return 1
+  # The interactive Treehouse lease is held by the process in this window.
+  tmux kill-window -t "$WID" && SPAWN_ENDPOINT_CLOSED=1
+}
+
 herdr_projection_meta_field_exact() { # <meta> <key>
   local meta=$1 key=$2 count
   [ -f "$meta" ] && [ ! -L "$meta" ] || return 1
@@ -6264,7 +6284,24 @@ elif [ "$KIND" != secondmate ] && [ "$BACKEND" != orca ]; then
   fi
 fi
 if [ "$RELAUNCH" -eq 0 ] && [ "$KIND" != secondmate ] && [ "$BACKEND" != t3code ]; then
-  freshen_spawn_worktree_base "$WT" "$BASE_BRANCH" "$PROJ_ABS" "$MODE" || exit 1
+  if [ "$BACKEND" = tmux ]; then
+    # Only this pre-launch transaction owns the new window and process lease.
+    # Retain the pre-refresh HEAD to detect a commit made during a slow fetch.
+    before_refresh=$(git -C "$WT" rev-parse --verify HEAD 2>/dev/null) || before_refresh=
+    if ! freshen_spawn_worktree_base "$WT" "$BASE_BRANCH" "$PROJ_ABS" "$MODE"; then
+      # Do not let a later, harness-specific abort path close a window this
+      # check refused to close. Keep the task/project locks until EXIT cleanup.
+      SPAWN_FRESH_ENDPOINT_OPENED=0
+      if spawn_tmux_rollback_refresh "$before_refresh"; then
+        echo "note: closed failed spawn window $T; any process lease it held was released" >&2
+      else
+        echo "warning: leaving window $T open after the failed refresh; inspect it before retrying" >&2
+      fi
+      exit 1
+    fi
+  else
+    freshen_spawn_worktree_base "$WT" "$BASE_BRANCH" "$PROJ_ABS" "$MODE" || exit 1
+  fi
 fi
 
 # Re-assert the durable task copy after either treehouse acquisition or endpoint
@@ -7807,8 +7844,28 @@ fi
 # Like CLAUDE_CONFIG_DIR above, FM_HOME cannot be left to pane inheritance:
 # every worker gets its home explicitly, or its bin/*.sh scripts fall back to
 # their own code root as the home.
+# Pane servers can have a different inherited home than the spawner. Pin the
+# spawner's routing for an ordinary worker; a new supervisor gets a clean home
+# boundary. Use exports so every command of a compound launch sees that choice.
+launch_home=$FM_HOME
+[ "$KIND" != secondmate ] || launch_home=$PROJ_ABS
+launch_home_env=("FM_HOME=$launch_home")
+launch_home_prefix="export FM_HOME=$(shell_quote "$launch_home");"
+launch_home_alias_reset='unset OC_HOME 2>/dev/null || set -e OC_HOME;'
+for home_var in FM_ROOT_OVERRIDE FM_STATE_OVERRIDE FM_DATA_OVERRIDE FM_PROJECTS_OVERRIDE FM_CONFIG_OVERRIDE FM_ALLOW_EXTERNAL_HOME_OVERRIDES; do
+  home_value=
+  if [ "$KIND" != secondmate ]; then
+    home_value=${!home_var:-}
+    case "$home_var:$home_value" in
+      *_OVERRIDE:/*|*_OVERRIDE:) ;;
+      *_OVERRIDE:*) home_value="$(pwd -P)/$home_value" ;;
+    esac
+  fi
+  launch_home_env+=("$home_var=$home_value" "OC_${home_var#FM_}=$home_value")
+  launch_home_prefix="$launch_home_prefix export $home_var=$(shell_quote "$home_value");"
+  launch_home_alias_reset="$launch_home_alias_reset unset OC_${home_var#FM_} 2>/dev/null || set -e OC_${home_var#FM_};"
+done
 if [ "$KIND" = secondmate ]; then
-  sq_home=$(shell_quote "$PROJ_ABS")
   sq_primary_home=$(shell_quote "$FM_HOME")
   # Keep this in step with fm_supervision_model (bin/fm-wake-lib.sh): Claude's
   # Stop auto-arm and Cursor's stop-hook park both run the watcher only BETWEEN
@@ -7828,11 +7885,9 @@ if [ "$KIND" = secondmate ]; then
   # not enable them across the launch boundary (bin/fm-trace-context-lib.sh header).
   # Reuse the single frozen decision from the carrier resolution above so the
   # injected carrier and this on/off snapshot are guaranteed to agree.
-  LAUNCH="FM_ROOT_OVERRIDE= FM_STATE_OVERRIDE= FM_DATA_OVERRIDE= FM_PROJECTS_OVERRIDE= FM_CONFIG_OVERRIDE= FM_PUBLIC_FOLLOWUP_PRIMARY_HOME=$sq_primary_home FM_HOME=$sq_home FM_TRACE_CONTEXT=$SPAWN_TRACE_EFFECTIVE FM_SUPERVISION_MODEL=$supervision_model $LAUNCH"
-else
-  # A ship or scout works for the active home itself.
-  LAUNCH="export FM_HOME=$(shell_quote "$FM_HOME"); $LAUNCH"
+  LAUNCH="export FM_PUBLIC_FOLLOWUP_PRIMARY_HOME=$sq_primary_home FM_TRACE_CONTEXT=$SPAWN_TRACE_EFFECTIVE FM_SUPERVISION_MODEL=$supervision_model; $LAUNCH"
 fi
+LAUNCH="$launch_home_alias_reset $launch_home_prefix $LAUNCH"
 # The spawn token keeps a buffered source line bound to this incarnation.
 case "$SPAWN_GEN" in
   *[!A-Za-z0-9.]*|'') echo "error: spawn incarnation token is not a usable launch-file nonce" >&2; exit 1 ;;
@@ -7957,7 +8012,8 @@ if [ "$BACKEND" = t3code ]; then
   # (spawn_t3code_env_install). TRACEPARENT is delivered only once its meta
   # record exists, the same delivered-implies-recorded invariant the pane path
   # keeps by unsetting it when the record fails.
-  T3CODE_ENV=("GOTMPDIR=$TASK_TMP/gotmp" COMPACT_ADVISER_DISABLE=1 "FM_TASK_INBOX=$STATE_REAL/$ID.inbox")
+  T3CODE_ENV=("GOTMPDIR=$TASK_TMP/gotmp" COMPACT_ADVISER_DISABLE=1 "FM_TASK_INBOX=$STATE_REAL/$ID.inbox" \
+    "${launch_home_env[@]}" "OC_HOME=$launch_home")
   if [ "$GIT_HOOKS_INSTALLED" = 1 ]; then
     T3CODE_ENV+=(GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath "GIT_CONFIG_VALUE_0=$GIT_HOOKS_DIR")
   fi
@@ -7965,7 +8021,7 @@ if [ "$BACKEND" = t3code ]; then
     T3CODE_ENV+=("LAVISH_AXI_HOST=$LAVISH_AXI_HOST")
   fi
   if [ "$KIND" = ship ] || [ "$KIND" = scout ]; then
-    T3CODE_ENV+=("FM_TASK_ID=$ID" "FM_HOME=$FM_HOME")
+    T3CODE_ENV+=("FM_TASK_ID=$ID")
   fi
   if [ -n "$SPAWN_TRACEPARENT" ] && spawn_record_traceparent; then
     T3CODE_ENV+=("TRACEPARENT=$SPAWN_TRACEPARENT")
@@ -7973,8 +8029,7 @@ if [ "$BACKEND" = t3code ]; then
   if [ "$KIND" = secondmate ]; then
     # The secondmate launch prefix above, value for value, plus the supervisor
     # identity its own away daemon cannot discover from inside a T3 thread.
-    T3CODE_ENV+=(FM_ROOT_OVERRIDE= FM_STATE_OVERRIDE= FM_DATA_OVERRIDE= FM_PROJECTS_OVERRIDE= FM_CONFIG_OVERRIDE= \
-      "FM_PUBLIC_FOLLOWUP_PRIMARY_HOME=$FM_HOME" "FM_HOME=$PROJ_ABS" "FM_TRACE_CONTEXT=$SPAWN_TRACE_EFFECTIVE" \
+    T3CODE_ENV+=("FM_PUBLIC_FOLLOWUP_PRIMARY_HOME=$FM_HOME" "FM_TRACE_CONTEXT=$SPAWN_TRACE_EFFECTIVE" \
       "FM_SUPERVISION_MODEL=$supervision_model" FM_SUPERVISOR_BACKEND=t3code "FM_SUPERVISOR_TARGET=$T")
   fi
   spawn_t3code_env_install "$HARNESS" "${T3CODE_ENV[@]}" || {
