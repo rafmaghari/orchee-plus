@@ -1301,6 +1301,24 @@ The flag is per home and is not inherited by secondmate homes, which keep their 
 Only its presence is read, at each fresh spawn, review, and promotion.
 The [`fm-spawn.sh` header](../bin/fm-spawn.sh) owns the exact base rule, and the [`fm-review-diff.sh` header](../bin/fm-review-diff.sh) owns the review anchor.
 
+## Pre-PR evidence
+
+The generated ship instructions require approval of the exact committed head and its focused evidence before creating a PR or starting a pipeline that would create one.
+Include a focused automated flow for a UI change, with a recording kept under the task's private `data/<id>/recordings/` only if recording was explicitly requested.
+For a task without a UI, attach the focused automated test output instead.
+The approval is a supervisor handoff in the delivery instructions, not a server-side restriction on forge API calls.
+The project registry may explicitly opt out of this handoff with `+skiptest`; the flag does not skip pipeline tests or authorize a merge.
+GitHub direct-PR lanes open a draft and wait before marking it ready; merge authority remains unchanged.
+
+For remote-backed PR work, `+mainline=<branch>` in the registry supplies the default base unless the task explicitly names a different one.
+The same setting selects the branch protected by the clone-local pre-push hook and the branch tracked by fleet sync.
+Without it the hook uses `origin/HEAD`, then local `main` or `master`, defaulting to `main`.
+Spawn and fleet sync (including the bootstrap refresh) install the hook into the clone's own Git directory, without editing the incumbent hooks directory.
+The original executable hook still receives the remote arguments and ref updates and may veto the push.
+The firewall does not run for a hosted PR merge, `local-only` projects, or clones without `origin`.
+Keep [server-side branch protection](https://docs.github.com/en/repositories/configuring-branches-and-merges-in-your-repository/managing-protected-branches/about-protected-branches) enabled; a [client hook](https://git-scm.com/docs/githooks#_pre_push) is a local safeguard, not an authorization boundary.
+To uninstall, restore the previous local `core.hooksPath` value (or unset the local value if previously inherited or absent); a future managed refresh reinstalls the guard.
+
 ## Gate defaults (.no-mistakes.yaml)
 
 The tracked [`.no-mistakes.yaml`](../.no-mistakes.yaml) sets `test.evidence.store_in_repo: true` and runs the canonical [shell/workflow lint](../bin/fm-lint.sh) followed by the [Pi production-consumer typecheck](../tests/fm-pi-primary-types.test.sh) in the compiler-owning lint phase.
@@ -1971,6 +1989,21 @@ The map is home-local and is not inherited by secondmate homes.
 When the file is absent, routing falls back to registry entries that name the site, and treats a site only a project's own docs mention as unconfirmed evidence.
 A malformed line or an unregistered project is an error rather than a guess, and two projects sharing the deciding entry are reported as ambiguous.
 Snapshots and their metadata live under `<home>/.lavish/snapshots/`; `bin/fm-lavish-url.sh` owns the matching order, the snapshot record, and the routing output.
+
+## Home brief addenda
+
+The worker scaffold appends the upstream `config/brief-include.md` first, then `config/brief-addendum.md`, `config/brief-addendum.d/<repo>.md`, and active entries of `config/brief-addendum.temp.md` in that order.
+These files are home-local and optional; they apply to ship, scout and check scaffolds, never to charters.
+A temporary entry starts with `- [expires: YYYY-MM-DD] [repo: <name>]` and its instruction text.
+Expiry is inclusive and uses the home's current date; use `all` for every repository, or `until-cleared` or `job:<id>` for an entry the operator removes manually.
+A temporary entry can have one immediately following rule comment.
+A brief addendum may not introduce a delivery-contract line.
+
+Place `<!-- forbid: <case-insensitive ERE> | <rule name> -->` on its own line to make a rule executable.
+The last spaced pipe separates the ERE from the rule name so the regex can use alternatives.
+Spawn checks the task text against current home, project, and active temporary rules, never the rendered policy itself.
+A match yields `RULE_CONFLICT` and bootstraps no worker.
+Only a separate `<!-- rule-exception: <rule name> | <non-empty reason> -->` line in the task text allows that rule to match.
 
 ## Home brief include (config/brief-include.md)
 

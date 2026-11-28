@@ -110,9 +110,10 @@
 # tell a conditional policy apart from a flat mode sees "no-mistakes-prod-only"
 # itself. Not combined with --branch-prefix, which has no conditional-policy leg.
 #
-# An unknown/missing project or unknown mode falls back to "no-mistakes off" (or
-# "fm/" under --branch-prefix) and warns to stderr, so a typo never silently
-# drops the gate. Other annotation tokens are ignored, as they always were, keyed
+# Unregistered projects resolve to direct-PR off; legacy registered rows and
+# unknown registered modes retain their previous no-mistakes posture.
+# --skiptest prints on|off; --mainline prints the registered branch or a blank line.
+# Other annotation tokens are ignored, as they always were, keyed
 # ones included: a `<key>=<value>` token whose key is none of `forge`, `branch`, and
 # `pr` resolves as it did before the forge existed, and in the mode slot it
 # is read as an unknown mode. A key one or two edits from `forge` (such as
@@ -128,7 +129,7 @@
 # to the forge binding, so it prints even when the forge token is malformed;
 # every path that reads the forge binding (default, --forge, and spawn's
 # forge-agreement check) still refuses.
-# Usage: fm-project-mode.sh [--raw|--branch-prefix|--forge|--pr] <project-name>
+# Usage: fm-project-mode.sh [--raw|--branch-prefix|--forge|--pr|--skiptest|--mainline] <project-name>
 set -eu
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -140,20 +141,27 @@ RAW=0
 BRANCH_PREFIX_QUERY=0
 WANT_FORGE=0
 WANT_PR=0
+QUERY=
 case "${1:-}" in
   --raw) RAW=1; shift ;;
   --branch-prefix) BRANCH_PREFIX_QUERY=1; shift ;;
   --forge) WANT_FORGE=1; shift ;;
   --pr) WANT_PR=1; shift ;;
+  --skiptest|--mainline) QUERY=${1#--}; shift ;;
 esac
-NAME=${1:?usage: fm-project-mode.sh [--raw|--branch-prefix|--forge|--pr] <project-name>}
+NAME=${1:?usage: fm-project-mode.sh [--raw|--branch-prefix|--forge|--pr|--skiptest|--mainline] <project-name>}
+
+print_unregistered() {
+  case "$QUERY" in skiptest) echo off; return ;; mainline) echo; return ;; esac
+  if [ "$BRANCH_PREFIX_QUERY" -eq 1 ]; then echo 'fm/'
+  elif [ "$WANT_FORGE" -eq 1 ]; then echo none
+  elif [ "$WANT_PR" -eq 1 ]; then echo auto
+  else echo 'direct-PR off'; fi
+}
 
 if [ ! -f "$REG" ]; then
-  echo "warn: no registry at $REG; defaulting $NAME to no-mistakes off" >&2
-  if [ "$BRANCH_PREFIX_QUERY" -eq 1 ]; then
-    echo "fm/"
-  elif [ "$WANT_FORGE" -eq 1 ]; then echo none
-  elif [ "$WANT_PR" -eq 1 ]; then echo auto; else echo "no-mistakes off"; fi
+  [ -n "$QUERY" ] || echo "warn: no registry at $REG; defaulting $NAME to direct-PR off" >&2
+  print_unregistered
   exit 0
 fi
 
@@ -188,7 +196,7 @@ parsed=$(awk -v n="$NAME" '
     if (substr($0, 1, plen) != prefix) next
     after = substr($0, plen + 1);
     if (after != "" && substr(after, 1, 2) != " [" && substr(after, 1, 3) != " - ") next
-    mode="no-mistakes"; yolo="off"; branch="fm/"; forge="none"; pr="auto";
+    mode="no-mistakes"; yolo="off"; branch="fm/"; forge="none"; pr="auto"; skip="off"; mainline="none";
     if (substr(after, 1, 2) == " [") {
       s="";
       nk = split(after, rest, " ");
@@ -202,6 +210,8 @@ parsed=$(awk -v n="$NAME" '
       mode_set = 0
       for (j=1; j<=k; j++) {
         if (a[j]=="+yolo") { yolo="on"; continue }
+        if (a[j]=="+skiptest") { skip="on"; continue }
+        if (index(a[j], "+mainline=") == 1) { mainline = a[j]; continue }
         if (a[j] ~ /^branch=/) { branch = substr(a[j], 8); continue }
         if (a[j] ~ /^forge=/) { forge = a[j]; continue }
         if (a[j] ~ /^pr=/) { pr = a[j]; continue }
@@ -217,16 +227,13 @@ parsed=$(awk -v n="$NAME" '
     }
     # branch is printed LAST: an empty branch= override must survive as an
     # empty final field, which only holds when nothing follows it.
-    print "posture", mode, yolo, forge, pr, branch; exit
+    print "posture", mode, yolo, forge, pr, skip, mainline, branch; exit
   }
 ' "$REG")
 
 if [ -z "$parsed" ]; then
-  echo "warn: project \"$NAME\" not in registry; defaulting to no-mistakes off" >&2
-  if [ "$BRANCH_PREFIX_QUERY" -eq 1 ]; then
-    echo "fm/"
-  elif [ "$WANT_FORGE" -eq 1 ]; then echo none
-  elif [ "$WANT_PR" -eq 1 ]; then echo auto; else echo "no-mistakes off"; fi
+  [ -n "$QUERY" ] || echo "warn: project \"$NAME\" not in registry; defaulting to direct-PR off" >&2
+  print_unregistered
   exit 0
 fi
 
@@ -239,11 +246,21 @@ while IFS=' ' read -r kind rest; do
 done <<EOF
 $parsed
 EOF
-while IFS=' ' read -r m y f p b; do
-  mode=$m; yolo=$y; rest_forge=$f; rest_pr=$p; branch=$b
+while IFS=' ' read -r m y f p s l b; do
+  mode=$m; yolo=$y; rest_forge=$f; rest_pr=$p; skip=$s; mainline=$l; branch=$b
 done <<EOF
 $posture
 EOF
+if [ "$mainline" = none ]; then
+  mainline=
+else
+  mainline=${mainline#+mainline=}
+  if [[ "$mainline" == -* ]] || ! git check-ref-format "refs/heads/$mainline"; then
+    echo "refused: invalid +mainline=$mainline for $NAME" >&2
+    exit 3
+  fi
+fi
+case "$QUERY" in skiptest) echo "$skip"; exit 0 ;; mainline) echo "$mainline"; exit 0 ;; esac
 forge=${rest_forge:-none}
 pr=${rest_pr:-auto}
 case "$mode" in

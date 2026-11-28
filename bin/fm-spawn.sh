@@ -4255,6 +4255,9 @@ if [ "$RELAUNCH" -eq 0 ] && [ "$KIND" != secondmate ] &&
   echo "error: spawn refused: project $PROJ_ABS has no commit yet (unborn HEAD), so there is nothing to branch a worktree from; make one commit in the project, for example 'git -C $PROJ_ABS commit --allow-empty -m \"chore: initial commit\"', then spawn again" >&2
   exit 1
 fi
+if [ "$KIND" != secondmate ] && [ -f "$BRIEF" ]; then
+  FM_HOME=$FM_HOME FM_CONFIG_OVERRIDE=$CONFIG "$SCRIPT_DIR/fm-brief-lint.sh" "$BRIEF" --repo "$(basename "$PROJ_ABS")" || exit 1
+fi
 # Project capacity admission (bin/fm-project-capacity-lib.sh owns the
 # declaration, what holds a place, and why this is race-safe). A fresh worker
 # for a project whose declared capacity is already held is deferred here, before
@@ -4382,7 +4385,16 @@ if [ "$KIND" = ship ] || [ "$KIND" = scout ]; then
   fi
   if [ "$RELAUNCH" -eq 1 ]; then
     BASE_BRANCH=$(fm_meta_get "$RELAUNCH_META" base_branch)
-  elif [ "$BASE_BRANCH_SET" -eq 1 ]; then
+  else
+    if [ "$BASE_BRANCH_SET" -eq 0 ] && [ "$MODE" != local-only ]; then
+      BASE_FORGE=$("$FM_ROOT/bin/fm-project-mode.sh" --forge "$(basename "$PROJ_ABS")") || exit 1
+      if [ "$BASE_FORGE" = none ]; then
+        BASE_BRANCH=$("$FM_ROOT/bin/fm-project-mode.sh" --mainline "$(basename "$PROJ_ABS")") || exit 1
+        [ -z "$BASE_BRANCH" ] || BASE_BRANCH_SET=1
+      fi
+    fi
+  fi
+  if [ "$RELAUNCH" -eq 0 ] && [ "$BASE_BRANCH_SET" -eq 1 ]; then
     [ -n "$BASE_BRANCH" ] || {
       echo "error: --base-branch requires a branch name" >&2
       exit 1
@@ -4393,7 +4405,7 @@ if [ "$KIND" = ship ] || [ "$KIND" = scout ]; then
       echo "error: $BRIEF must record Base branch: $BASE_BRANCH and no other Base branch line to spawn with --base-branch $BASE_BRANCH; scaffold it with bin/fm-brief.sh --base-branch $BASE_BRANCH" >&2
       exit 1
     fi
-  elif fm_brief_base_branches "$BRIEF" >/dev/null; then
+  elif [ "$RELAUNCH" -eq 0 ] && fm_brief_base_branches "$BRIEF" >/dev/null; then
     echo "error: $BRIEF records a Base branch line but the spawn has no --base-branch; pass the brief's base with --base-branch or re-scaffold the brief without one" >&2
     exit 1
   fi
@@ -4575,9 +4587,8 @@ if [ "$KIND" = ship ]; then
   fi
   # The registry holds the captain's standing posture, so dropping below it is
   # allowed (a current explicit captain instruction wins) but never silent. An
-  # unregistered project resolves to the same no-mistakes standing default, which
-  # is why the notice names the standing posture rather than the registry line. A
-  # conditional policy is excluded: both of its legs are legitimate classifications.
+  # unregistered project defaults to direct-PR. A conditional policy is excluded:
+  # both of its legs are legitimate classifications.
   if [ -n "$STANDING_MODE" ] && [ "$STANDING_MODE" != no-mistakes-prod-only ] &&
     [ "$(delivery_rigor_rank "$MODE")" -lt "$(delivery_rigor_rank "$STANDING_MODE")" ]; then
     echo "notice: $ID ships mode=$MODE while the standing posture for $PROJ_NAME is $STANDING_MODE - less rigor than the captain's standing posture; proceed only on a current explicit captain instruction or an intake judgment you can state" >&2
@@ -4591,6 +4602,11 @@ if [ "$KIND" = ship ]; then
   if [ "$BRANCH" != "$STANDING_BRANCH$ID" ]; then
     echo "notice: $ID ships branch=$BRANCH while $PROJ_NAME registers the ship-branch prefix '$STANDING_BRANCH' (branch $STANDING_BRANCH$ID) - the task's branch and PR will read as firstmate-authored; proceed only on a current explicit captain instruction or an intake judgment you can state" >&2
   fi
+fi
+
+# Install only after the brief, delivery, and self-publish checks accept the spawn.
+if [ "$KIND" != secondmate ] && [ "$MODE" != local-only ]; then
+  FM_HOME=$FM_HOME "$SCRIPT_DIR/fm-push-firewall.sh" "$PROJ_ABS" || exit 1
 fi
 
 BRIEF_DIR_REAL=$(cd "$(dirname "$BRIEF")" && pwd -P)

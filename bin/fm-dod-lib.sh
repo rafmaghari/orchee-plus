@@ -509,8 +509,8 @@ EOF
 # check holds unchanged. The worker then opens or updates the PR and watches its
 # checks itself. Shaped like the gerrit block: skip flags, the shared driving
 # block, then what to do once the run passes. Callers are fm_dod_block only.
-fm_dod_manual_pr_block() {  # <branch> <forge-cli> <draft-check> <contract-suffix> <nm-base> <pr-base>
-  local branch=$1 forge_cli=$2 draft_check=$3 suffix=$4 nm_base=$5 pr_base=$6
+fm_dod_manual_pr_block() {  # <branch> <forge-cli> <draft-check> <contract-suffix> <nm-base> <pr-base> <skiptest>
+  local branch=$1 forge_cli=$2 draft_check=$3 suffix=$4 nm_base=$5 pr_base=$6 skiptest=$7
   cat <<EOF
 # Definition of done
 Delivery contract: mode=no-mistakes$suffix pr=manual
@@ -524,6 +524,7 @@ That first \`done:\` is the handoff that starts the pipeline, which owns the pus
 ${nm_base}
 EOF
   fm_nm_driving_block no-ci
+  [ "$skiptest" = on ] || fm_pre_pr_evidence
   cat <<EOF
 
 When the run's outcome is passed, passed-with-skips, or passed-with-override, write the PR title and body yourself and publish them with \`$forge_cli\`:
@@ -539,8 +540,21 @@ If you deliberately keep the PR a draft, append \`paused [at=<epoch>]: {why the 
 EOF
 }
 
-fm_dod_block() {  # <mode> <task-id> [branch] [<forge>] [<base>] [<consent>] [<pr>]
-  local mode=$1 id=$2 forge=${4:-none} base=${5:-} consent=${6:-} pr=${7:-auto}
+fm_pre_pr_evidence() {
+  cat <<'EOF'
+## Pre-PR evidence
+Before the PR step (or starting a pipeline that opens a PR), commit a focused regression flow that covers the changed behavior.
+For a UI task, record the passing flow only when recording was explicitly requested; keep the recording under this task's private recordings directory, not in Git.
+For a task with no UI, attach focused passing automated tests; otherwise, when recording wasn't requested, attach passing flow results without a recording.
+Report the committed branch, exact HEAD, and artifact path, then append `paused: awaiting pre-PR evidence approval` and end the turn.
+Do not create a PR or start a publishing pipeline until firstmate relays explicit approval of that exact HEAD and evidence.
+If HEAD changes, refresh the evidence and obtain approval again before publishing.
+
+EOF
+}
+
+fm_dod_block() {  # <mode> <task-id> [branch] [<forge>] [<base>] [<consent>] [<pr>] [<skiptest>]
+  local mode=$1 id=$2 forge=${4:-none} base=${5:-} consent=${6:-} pr=${7:-auto} skiptest=${8:-off}
   local branch=${3:-fm/$id} pr_base='' nm_base='' base_q contract_forge='' contract_consent='' forge_cli=gh-axi draft_check adapter
   fm_forge_valid_for_mode "$forge" "$mode" fm_dod_block || return 1
   fm_base_branch_valid "$base" "$mode" "$forge" fm_dod_block || return 1
@@ -642,6 +656,22 @@ Do NOT run /no-mistakes. A human approves and merges the review; firstmate relay
 EOF
       printf '%s\n' "$adapter"
       ;;
+    direct-PR:none)
+      cat <<EOF
+# Definition of done
+Delivery contract: mode=direct-PR$contract_consent
+Ship branch: $branch
+This task ships **direct-PR** without the no-mistakes pipeline.
+The task is complete only when committed on your branch.
+EOF
+      [ "$skiptest" = on ] || fm_pre_pr_evidence
+      cat <<EOF
+Push only your feature branch and use \`gh-axi pr create --draft\`$pr_base.
+Report the full draft URL in a \`paused\` line and wait for the supervisor to authorize marking it ready.
+Once it is ready, append \`done [at=<epoch>]: PR {url}\` and stop.
+Never merge the PR; the configured merge authority uses the guarded merge rail.
+EOF
+      ;;
     direct-PR:*)
       cat <<EOF
 # Definition of done
@@ -649,6 +679,9 @@ Delivery contract: mode=direct-PR$contract_forge$contract_consent
 Ship branch: $branch
 This task ships **direct-PR**: you raise the PR yourself, without the no-mistakes pipeline.
 The task is complete only when committed on your branch.
+EOF
+      [ "$skiptest" = on ] || fm_pre_pr_evidence
+      cat <<EOF
 When it is implemented and committed, push your branch and open a PR with \`$forge_cli\` that is ready for review, not a draft$pr_base.
 Before you report done, read the PR back from the forge and confirm it is not a draft $draft_check
 A draft cannot be merged, so a done report on one leaves the merge unasked.
@@ -675,7 +708,7 @@ EOF
       if [ "$pr" = manual ]; then
         [ -z "$nm_base" ] || nm_base="This task's base branch is \`$base\`, not the repository default: pass \`--base-branch $base_q\` on every \`no-mistakes axi run\` that starts a run, so the pipeline rebases onto that branch, and open the PR against it with \`--base $base_q\`.
 "
-        fm_dod_manual_pr_block "$branch" "$forge_cli" "$draft_check" "$contract_forge$contract_consent" "$nm_base" "$pr_base"
+        fm_dod_manual_pr_block "$branch" "$forge_cli" "$draft_check" "$contract_forge$contract_consent" "$nm_base" "$pr_base" "$skiptest"
         return
       fi
       cat <<EOF
@@ -683,6 +716,9 @@ EOF
 Delivery contract: mode=no-mistakes$contract_forge$contract_consent
 Ship branch: $branch
 The task is complete only when committed on your branch.
+EOF
+      [ "$skiptest" = on ] || fm_pre_pr_evidence
+      cat <<EOF
 When you believe it is complete, append \`done [at=<epoch>]: {summary}\` to the status file and stop.
 Firstmate will then instruct you to run /no-mistakes to validate and ship a PR.
 That first \`done:\` is the handoff that starts the pipeline, which owns the push; it is not a request to push from this copy.
@@ -805,7 +841,7 @@ fm_dod_accept_external_review_done() {  # <worktree> <project> <line> <meta>
 
 # 0 when this ship done: is one the named-head gate must accept or refuse.
 # no-mistakes pre-validation done: is the pipeline handoff and is not gated.
-# Empty mode is treated as no-mistakes, the unregistered-project default.
+# Empty mode is treated as no-mistakes for legacy task metadata.
 fm_dod_should_gate_ship_done() {  # <kind> <mode> <line>
   local note
   [ "$1" = ship ] || return 1

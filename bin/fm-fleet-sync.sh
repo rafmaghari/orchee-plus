@@ -342,6 +342,11 @@ sync_project() {
     return 0
   fi
 
+  if ! FM_HOME=$FM_HOME "$SCRIPT_DIR/fm-push-firewall.sh" "$PROJ" "$(basename "$proj_abs")"; then
+    echo "$label: skipped: cannot install mainline push protection"
+    return 0
+  fi
+
   if ! fetch_with_packed_refs_lock_guard; then
     reason="fetch failed"
     if [ -n "$FETCH_OUTPUT" ]; then
@@ -353,7 +358,8 @@ sync_project() {
 
   prune_gone_branches || true
 
-  DEFAULT=$(default_branch) || {
+  DEFAULT=$(FM_HOME=$FM_HOME "$SCRIPT_DIR/fm-project-mode.sh" --mainline "$(basename "$proj_abs")") || return 1
+  [ -n "$DEFAULT" ] || DEFAULT=$(default_branch) || {
     echo "$label: skipped: cannot determine default branch"
     return 0
   }

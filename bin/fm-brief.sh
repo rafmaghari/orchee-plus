@@ -17,7 +17,7 @@
 # Usage: fm-brief.sh <task-id> <repo-name> --mode <no-mistakes|direct-PR|local-only> [--branch-prefix <prefix>] [--base-branch <branch>] [--forge <none|gerrit|forgejo|external> [--shape squash]] [--pr <auto|manual>] [--herdr-lab]
 #        fm-brief.sh <task-id> <repo-name> --scout [--base-branch <branch>] [--herdr-lab]
 #        fm-brief.sh <task-id> --secondmate {<project>...|--no-projects}
-#   --scout writes the scout contract instead: the deliverable is a report at
+#   --scout (also --check) writes the scout contract instead: the deliverable is a report at
 #   data/<task-id>/report.md (no branch, no push, no PR) and the worktree is scratch.
 #   It offers the Lavish review loop only when `fm-bootstrap.sh lavish-compatible`
 #   confirms the legacy board-compatibility floor; otherwise it asks for a text report.
@@ -257,7 +257,7 @@ for a in "$@"; do
     continue
   fi
   case "$a" in
-    --scout) KIND=scout ;;
+    --scout|--check) KIND=scout ;;
     --secondmate) KIND=secondmate ;;
     --herdr-lab) HERDR_LAB=1 ;;
     --no-projects) NO_PROJECTS=1 ;;
@@ -347,6 +347,17 @@ elif [ "$FORGE_SET" -eq 1 ] || [ "$SHAPE_SET" -eq 1 ] || [ "$PR_TEXT_SET" -eq 1 
   echo "error: --forge, --shape, and --pr apply only to ship briefs; a scout delivers a report and a secondmate charter is not a delivery contract" >&2
   exit 1
 fi
+SKIPTEST=off
+if [ "$KIND" != secondmate ]; then
+  REPO_NAME=${POS[1]}
+  if [ "$BASE_BRANCH_SET" -eq 0 ] && [ "$MODE" != local-only ] && [ "$FORGE" = none ]; then
+    BASE_BRANCH=$("$SCRIPT_DIR/fm-project-mode.sh" --mainline "$REPO_NAME") || exit 1
+    [ -z "$BASE_BRANCH" ] || BASE_BRANCH_SET=1
+  fi
+  if [ "$KIND" = ship ]; then
+    SKIPTEST=$("$SCRIPT_DIR/fm-project-mode.sh" --skiptest "$REPO_NAME") || exit 1
+  fi
+fi
 if [ "$BASE_BRANCH_SET" -eq 1 ]; then
   if [ "$KIND" = secondmate ] || [ -z "$BASE_BRANCH" ]; then
     echo "error: --base-branch takes a branch name and applies only to ship and scout briefs" >&2
@@ -428,13 +439,28 @@ if [ "$KIND" != secondmate ] && { [ -e "$BRIEF_INCLUDE_FILE" ] || [ -L "$BRIEF_I
   [ -n "$(printf '%s' "$BRIEF_INCLUDE_BODY" | tr -d '[:space:]')" ] || BRIEF_INCLUDE_BODY=
 fi
 
-# Append the include as the last section of a ship or scout scaffold.
+# shellcheck source=bin/fm-brief-policy-lib.sh
+. "$SCRIPT_DIR/fm-brief-policy-lib.sh"
+BRIEF_ADDENDA=
+if [ "$KIND" != secondmate ]; then
+  BRIEF_ADDENDA=$(fm_brief_addenda "$CONFIG" "$REPO_NAME") || { echo "error: cannot read brief addenda under $CONFIG" >&2; exit 1; }
+  if grep -q '^Delivery contract: mode=' <<< "$BRIEF_ADDENDA"; then
+    echo 'error: brief addenda must not carry Delivery contract lines' >&2
+    exit 1
+  fi
+fi
+
+# Append the include and ordered addenda as the last worker sections.
 append_brief_include() {
-  [ -n "$BRIEF_INCLUDE_BODY" ] || return 0
-  printf '\n%s\n%s\n%s\n' \
-    '# Home brief additions' \
-    "These are this home's standing additions; every other section of this brief takes precedence over anything here that conflicts." \
-    "$BRIEF_INCLUDE_BODY" >> "$BRIEF"
+  if [ -n "$BRIEF_INCLUDE_BODY" ]; then
+    printf '\n%s\n%s\n%s\n' \
+      '# Home brief additions' \
+      "These are this home's standing additions; every other section of this brief takes precedence over anything here that conflicts." \
+      "$BRIEF_INCLUDE_BODY" >> "$BRIEF"
+  fi
+  if [ -n "$BRIEF_ADDENDA" ]; then
+    printf '\n# Home brief addenda\n\n%s\n' "$BRIEF_ADDENDA" >> "$BRIEF"
+  fi
 }
 
 BRIEF="$DATA/$ID/brief.md"
@@ -775,7 +801,7 @@ case "$MODE" in
     ;;
 esac
 RULE1=$(fm_ship_rule_one "$MODE" "$ID" "$BRANCH" "$FORGE" "$BASE_BRANCH") || exit 1
-DOD=$(fm_dod_block "$MODE" "$ID" "$BRANCH" "$FORGE" "$BASE_BRANCH" "$UPSTREAM_CONSENT" "$PR_TEXT") || exit 1
+DOD=$(fm_dod_block "$MODE" "$ID" "$BRANCH" "$FORGE" "$BASE_BRANCH" "$UPSTREAM_CONSENT" "$PR_TEXT" "$SKIPTEST") || exit 1
 
 cat > "$BRIEF" <<EOF
 You are a crewmate: an autonomous worker agent managed by firstmate. Work on your own; do not wait for a human.
