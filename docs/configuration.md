@@ -1324,10 +1324,35 @@ Shared captain preferences that apply across secondmate domains live only in the
 
 ## Operational learnings (data/learnings.md)
 
-Fleet-local operational facts and gotchas live locally in `data/learnings.md`; it is gitignored and printed after the captain-preference files in the session-start context digest.
-The file is created lazily on first learning and follows the internal [`stow` skill's](../.agents/skills/stow/SKILL.md) aging-tier and cold-archive contract: inspect the current file first and curate it instead of appending forever.
+After the preference files, session start reads the home-local `data/learnings/HOT.md` and `data/learnings/INDEX-compact.md` when the compact index exists, or HOT and `data/learnings/INDEX.md` when only the full index exists.
+Open individual linked notes only when their trigger applies.
+If neither index exists, session start falls back to the legacy `data/learnings.md`, even if HOT is present.
+The legacy file is created lazily and follows the internal [`stow` skill's](../.agents/skills/stow/SKILL.md) aging-tier and cold-archive contract.
+The tree reader is read-only: maintain a staged tree's notes and indexes together; edits to the legacy file do not appear at startup while a tree index is present.
+Both forms are gitignored, and there is no shared learnings file.
 
-There is no shared learnings file by captain decision.
+## Legacy command aliases
+
+For existing callers, `bin/oc-<command>.sh` executes the adjacent `bin/fm-<command>.sh` with arguments, output, working directory, and exit status unchanged.
+Exported `OC_*` values (including `OC_HOME` and the path overrides) win over the corresponding `FM_*` value at the alias boundary, even when set to an empty string.
+Direct `fm-*` calls are unchanged.
+The shipped aliases cover session setup and supervision (`bootstrap`, `session-start`, `lock`, `wake-drain`, `inbox`, `crew-state`), project and backlog lookup (`capacity`, `project-mode`, `tasks-axi`), and task workflows (`brief`, `spawn`, `send`, `control`, `park`, `teardown`).
+These are name and environment adapters only; command flags and output follow the target script's current contract.
+
+## Offline brain import
+
+Use `bin/fm-brain-import.py --help` for the command syntax (requires Python 3).
+Run it against a consistent, trusted source snapshot and an existing, disjoint staging home on a local filesystem that supports hard links.
+Keep the staging home offline and do not start a session or another import while it runs.
+The command defaults to a read-only plan, and both modes refuse any destination session-lock or acquisition marker, including stale ones.
+After reviewing the plan, use `--apply` to copy missing files privately without overwriting existing content.
+Identical files are skipped, conflicts stop preflight, and incomplete copies can be retried after resolving an I/O error.
+
+The allowlist covers preferences, the project registry, backlog and done archive, both learnings forms, the historical decisions ledger, and reports and evidence under `data/` or individual task directories.
+Selected settings are `backend`, `crew-harness`, `startup-memory-budget`, `calm`, and `backlog-backend`.
+It does not copy `state/`, project clones, generated task status, credentials, or hidden artifact files.
+Import does not interpret or rewrite file contents; check that selected artifacts are safe to copy and keep both homes private.
+Review backlogged in-flight ownership, host-specific settings, project paths, and open decisions before starting the new home; the import does not adopt running tasks or replay decisions.
 
 ## External memory tiers (Memory layering section)
 
@@ -1353,7 +1378,10 @@ The section counts toward the startup memory budget like the rest of its file, s
 
 ## Startup memory budget (config/startup-memory-budget)
 
-`config/startup-memory-budget` is the primary-authoritative per-home allowance for the startup prompt-memory surface: `data/captain.md`, `data/captain-shared.md`, and `data/learnings.md` together.
+`config/startup-memory-budget` is the primary-authoritative per-home allowance for the startup prompt-memory surface: `data/captain.md`, `data/captain-shared.md`, and the selected learnings files together.
+Startup preserves the full preference files and gives learnings only the remaining allowance, in reading order, clipping to complete lines and noting how to read the rest.
+If preferences alone exhaust it, startup omits learnings content.
+Startup uses the default allowance before a budget file exists and omits learnings with a diagnostic when a configured budget is invalid.
 The locked mutable bootstrap path materializes its visible default of `7500` estimated tokens in a primary home when the file is absent.
 
 ### Set and validate the budget
@@ -1366,7 +1394,7 @@ Malformed, multi-line, symlinked, hardlinked, special, or otherwise unsafe value
 
 ### Accounting and curation
 
-Use `bin/fm-startup-memory-budget.sh read` to validate and print the effective value, or `bin/fm-startup-memory-budget.sh report` to account for the three files.
+Use `bin/fm-startup-memory-budget.sh read` to validate and print the effective value, or `bin/fm-startup-memory-budget.sh report` to account for the selected files before startup clipping.
 The stable local estimate is `ceil(UTF-8 bytes / 3)` per file, a conservative portable approximation rather than a provider-exact tokenizer.
 
 An inherited `data/captain-shared.md` counts in a secondmate's total but remains primary-owned and read-only there.
@@ -1382,7 +1410,7 @@ Registering it is a reason to watch on the same terms as the [watched-tool check
 Use `bin/fm-startup-growth-check.sh disarm` to remove the check and its local report record.
 
 The check evaluates at most once per day and stays silent when nothing meaningful changed.
-A due evaluation uses file metadata and byte sizes before any content inspection: it asks `bin/fm-startup-memory-budget.sh report` for the budget verdict over `data/captain.md`, `data/captain-shared.md`, and `data/learnings.md`, watches the `data/projects.md` and `data/secondmates.md` that session start also prints in full for growth without entering that budget total, and separately watches the tracked startup/instruction owner files described by the script header.
+A due evaluation uses file metadata and byte sizes before any content inspection: it asks `bin/fm-startup-memory-budget.sh report` for the startup memory budget verdict, watches the `data/projects.md` and `data/secondmates.md` that session start also prints in full for growth without entering that budget total, and separately watches the tracked startup/instruction owner files described by the script header.
 `bin/fm-startup-memory-budget.sh` remains the sole owner of the budget total and its verdict, so the check never re-derives either: when that owner annotates an overrun caused by the primary-owned `data/captain-shared.md` alone, a secondmate home is not woken about an overrun it cannot act on.
 A secondmate home is likewise not notified about per-file growth of that same primary-owned `data/captain-shared.md`, which it receives read-only; the growth is still observed and recorded, and a primary home reports it normally.
 Those tracked bytes are code and instruction-surface size, not prompt-memory cost.

@@ -6,7 +6,7 @@
 #
 # `read` prints the one validated effective budget from
 # config/startup-memory-budget.  `report` prints the stable local estimate for
-# data/captain.md, data/captain-shared.md, and data/learnings.md together.
+# the captain preference files and the selected learnings files together.
 # Bootstrap owns default materialization; this command never creates or repairs
 # configuration, so an absent, malformed, symlinked, hardlinked, or otherwise
 # unsafe value is a concrete error rather than an inferred default.
@@ -38,7 +38,7 @@ read_budget() {
 }
 
 report() {
-  local budget bytes tokens presence total=0 shared_tokens=0 role=primary
+  local budget file bytes tokens presence total=0 shared_tokens=0 role=primary
   if ! budget=$(read_budget); then
     return 2
   fi
@@ -50,7 +50,7 @@ report() {
   printf 'estimator=ceil(UTF-8 bytes / 3) conservative-local-estimate\n'
   printf 'role=%s\n' "$role"
   printf 'effective_budget_tokens=%s\n' "$budget"
-  for file in captain.md captain-shared.md learnings.md; do
+  while IFS= read -r file; do
     if ! fm_startup_memory_measure_file "$DATA/$file" >/dev/null; then
       print_error "$FM_STARTUP_MEMORY_BUDGET_ERROR"
       return 2
@@ -62,7 +62,7 @@ report() {
     [ "$file" != captain-shared.md ] || shared_tokens=$tokens
     printf 'file=data/%s bytes=%s estimated_tokens=%s status=%s\n' \
       "$file" "$bytes" "$tokens" "$presence"
-  done
+  done < <(printf '%s\n' captain.md captain-shared.md; fm_startup_memory_learnings_files "$DATA")
   printf 'total_estimated_tokens=%s\n' "$total"
   if fm_startup_memory_decimal_le "$total" "$budget"; then
     printf 'budget_status=within-budget\n'

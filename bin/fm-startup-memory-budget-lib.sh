@@ -203,6 +203,22 @@ fm_startup_memory_measure_file() {
   printf '%s %s present\n' "$bytes" "$tokens"
 }
 
+# fm_startup_memory_learnings_files <data-dir>
+# Print the relative paths, in reading order, shared by startup and accounting.
+# Never traverse a symlinked tree or select a non-regular index.
+fm_startup_memory_learnings_files() {
+  local tree=$1/learnings index
+  if [ -d "$tree" ] && [ ! -L "$tree" ]; then
+    for index in INDEX-compact.md INDEX.md; do
+      if [ -f "$tree/$index" ] && [ ! -L "$tree/$index" ]; then
+        printf '%s\n' learnings/HOT.md "learnings/$index"
+        return
+      fi
+    done
+  fi
+  printf '%s\n' learnings.md
+}
+
 # fm_startup_memory_decimal_le <left> <right>
 # Decimal comparison without shell arithmetic overflow.  Inputs are normalized
 # non-negative decimal strings.

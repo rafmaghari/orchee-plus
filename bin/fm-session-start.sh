@@ -5,7 +5,7 @@
 # producing ONE ordered digest, so a session starts in one or two turns
 # instead of the six-plus separate reads the old docs required: run
 # fm-bootstrap.sh, then separately read data/projects.md, data/secondmates.md,
-# data/captain.md, data/captain-shared.md, data/learnings.md, then run
+# data/captain.md, data/captain-shared.md, and learnings, then run
 # fm-lock.sh, fm-wake-drain.sh, then read data/backlog.md, every state/*.meta,
 # and every state/*.status.
 # Every one of those reads is UNCONDITIONAL at every session start, so they
@@ -62,7 +62,7 @@
 #   7. network checks - the result of the deferred network stage started back at
 #                       step 1, harvested WITHOUT waiting for it.
 #   8. context digest - data/projects.md, data/secondmates.md, data/captain.md,
-#                       data/captain-shared.md, data/learnings.md: read-only,
+#                       data/captain-shared.md, and budgeted learnings: read-only,
 #                       always safe, always runs. With config/pr-follow
 #                       present, one line then points to the follow rules
 #                       in docs/configuration.md.
@@ -377,6 +377,8 @@ PRIMARY_HARNESS=$("$SCRIPT_DIR/fm-harness.sh" 2>/dev/null || printf unknown)
 . "$SCRIPT_DIR/fm-wake-lib.sh"
 # shellcheck source=bin/fm-line-cap-lib.sh
 . "$SCRIPT_DIR/fm-line-cap-lib.sh"
+# shellcheck source=bin/fm-startup-memory-budget-lib.sh
+. "$SCRIPT_DIR/fm-startup-memory-budget-lib.sh"
 # shellcheck source=bin/fm-hold-reason-lib.sh
 . "$SCRIPT_DIR/fm-hold-reason-lib.sh"
 
@@ -428,6 +430,54 @@ print_file_or_absent() {
   else
     printf 'ABSENT\n'
   fi
+}
+
+# Preferences retain their existing full-read behavior. Learnings use only
+# the estimated tokens left after both preference files have been charged.
+print_learnings() {
+  local budget used=0 file path tokens bytes line
+  budget=$FM_STARTUP_MEMORY_BUDGET_DEFAULT
+  if [ -e "$CONFIG/$FM_STARTUP_MEMORY_BUDGET_FILE" ] ||
+    [ -L "$CONFIG/$FM_STARTUP_MEMORY_BUDGET_FILE" ]; then
+    if ! fm_startup_memory_budget_read "$CONFIG" >/dev/null; then
+      printf '\nLearnings omitted: invalid startup memory budget (%s).\n' "$FM_STARTUP_MEMORY_BUDGET_ERROR"
+      return
+    fi
+    budget=$FM_STARTUP_MEMORY_BUDGET_VALUE
+  fi
+  for file in captain.md captain-shared.md; do
+    # Charge the same files that print_file_or_absent emitted above.
+    path=$DATA/$file
+    if [ -f "$path" ]; then
+      bytes=$(LC_ALL=C wc -c < "$path") || return
+      tokens=$(fm_startup_memory_estimated_tokens_for_bytes "$((bytes))") || return
+      used=$((used + tokens))
+    fi
+  done
+  while IFS= read -r file; do
+    path=$DATA/$file
+    if ! fm_startup_memory_measure_file "$path" >/dev/null; then
+      subsection "data/$file"
+      printf 'Omitted: %s\n' "$FM_STARTUP_MEMORY_BUDGET_ERROR"
+      continue
+    fi
+    tokens=$FM_STARTUP_MEMORY_MEASURE_TOKENS
+    if [ "$tokens" -eq 0 ] || fm_startup_memory_decimal_le "$((used + tokens))" "$budget"; then
+      print_file_or_absent "$path" "data/$file"
+      used=$((used + tokens))
+      continue
+    fi
+    subsection "data/$file"
+    if fm_startup_memory_decimal_le "$used" "$budget" && [ "$used" != "$budget" ]; then
+      # Here the validated budget is smaller than the measured total, so it
+      # fits in shell arithmetic. Discard the possibly partial last line.
+      while IFS= read -r line; do
+        printf '%s\n' "$line"
+      done < <(head -c "$(((budget - used) * 3))" "$path")
+    fi
+    printf '(startup memory budget reached; read data/%s on demand)\n' "$file"
+    used=$budget
+  done < <(fm_startup_memory_learnings_files "$DATA")
 }
 
 print_backlog_pointer() {
@@ -899,7 +949,7 @@ cat <<'EOF'
 Everything below is printed in full for this session start: every state/*.meta,
 a compact data/backlog.md listing, a bounded tail of every state/*.status,
 data/projects.md, data/secondmates.md, data/captain.md, data/captain-shared.md,
-and data/learnings.md.
+and the selected learnings files within their startup memory allowance.
 Do NOT re-read any of them after reading this digest, and do NOT bulk-read
 data/backlog.md or state/*.status: re-reading everything defeats the entire
 point of this command.
@@ -911,6 +961,7 @@ Go to a source directly only when:
     status line was capped and its tail matters (each task's full log path is
     printed with its tail),
   - a full task body is needed (bin/fm-tasks-axi.sh show <id> --full, or data/backlog.md),
+  - a learnings trigger applies or budgeted learnings omitted material this turn needs,
   - the backlog listing disclosed omitted queued items and this turn needs them,
   - the NETWORK CHECKS section reported its checks still IN PROGRESS and this
     turn needs their verdict (bin/fm-startup-network.sh report),
@@ -1058,7 +1109,7 @@ print_file_or_absent "$DATA/projects.md" "data/projects.md"
 print_file_or_absent "$DATA/secondmates.md" "data/secondmates.md"
 print_file_or_absent "$DATA/captain.md" "data/captain.md"
 print_file_or_absent "$DATA/captain-shared.md" "data/captain-shared.md (shared, main-authoritative, read-only in secondmate homes)"
-print_file_or_absent "$DATA/learnings.md" "data/learnings.md"
+print_learnings
 if [ -e "$CONFIG/pr-follow" ]; then
   printf 'PR following is enabled: for follow or unfollow requests, read %s/docs/configuration.md (Explicit PR follows).\n' "$FM_ROOT"
 fi
