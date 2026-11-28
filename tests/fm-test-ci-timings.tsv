@@ -7,6 +7,8 @@
 # Split-file weights for fm-watch-triage-busy, fm-captain-hold-teardown, and the
 # reduced watch-triage/captain-hold parents are proportional splits of those
 # parent measurements, pending a refresh from green CI.
+# The brain-import, learnings-startup, and command-shims weights are provisional
+# macOS arm64 parallel fixture timings, pending a refresh from green CI.
 path	duration_ms
 tests/fm-afk-contract.test.sh	13161
 tests/fm-afk-inject-e2e.test.sh	41468
@@ -65,6 +67,7 @@ tests/fm-bearings-board.test.sh	49868
 tests/fm-bearings-snapshot.test.sh	201764
 tests/fm-bootstrap-network-parallel.test.sh	82101
 tests/fm-bootstrap.test.sh	142583
+tests/fm-brain-import.test.sh	1475
 tests/fm-branch-supervision.test.sh	31324
 tests/fm-brief.test.sh	13895
 tests/fm-busy-adapter-wiring.test.sh	146475
@@ -164,6 +167,7 @@ tests/fm-kiro-signals-live-e2e.test.sh	136
 tests/fm-lane-capacity-integration.test.sh	42503
 tests/fm-lane-vitals.test.sh	1071
 tests/fm-launch-prompt-signals-live-e2e.test.sh	236
+tests/fm-learnings-startup.test.sh	3623
 tests/fm-lavish-url.test.sh	21366
 tests/fm-lint-workflows.test.sh	1889
 tests/fm-lint.test.sh	331021
@@ -351,3 +355,4 @@ tests/fm-watcher-lock.test.sh	141417
 tests/fm-worker-account-live-e2e.test.sh	3444
 tests/fm-worker-account.test.sh	98618
 tests/fm-x-mode.test.sh	40866
+tests/oc-command-shims.test.sh	435
