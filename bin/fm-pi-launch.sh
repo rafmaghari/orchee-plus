@@ -5,10 +5,15 @@
 # not a guarantee that trust was accepted or the provider processed a turn.
 set -eu
 receipt=$1
-shift
+node_dir=$2
+shift 2
 # shellcheck source=bin/fm-timeout-lib.sh
 . "$(dirname "$0")/fm-timeout-lib.sh"
 umask 077
+# Prepend only the selected Node directory; keep the rest of the pane's PATH.
+if [ -n "$node_dir" ]; then
+  export PATH="$node_dir${PATH:+:$PATH}"
+fi
 # Only the timeout bookkeeping uses the private staging root. The probe
 # gets exactly the TMPDIR (including unset) that the foreground Pi will get.
 probe_env=(env -u TMPDIR)

@@ -3414,6 +3414,12 @@ pi | pi-signed)
     echo "error: $HARNESS executable not found on PATH; install it or select a different verified harness" >&2
     exit 1
   }
+  # Keep env-node shebangs on the same runtime as the spawner's Pi probes.
+  # Standalone Pi builds need not have a Node executable on the spawner's PATH.
+  PI_NODE_DIR=
+  if pi_node=$(resolve_pi_executable node); then
+    PI_NODE_DIR=$(dirname -- "$pi_node")
+  fi
   PI_TUI_MODE=
   if pi_supports_tui_mode "$PI_BIN"; then
     PI_TUI_MODE=' --tui-mode regular'
@@ -7673,7 +7679,7 @@ LAUNCH=${LAUNCH//__OPINPUT__/$sq_opinput}
 case "$HARNESS" in
 pi | pi-signed)
   PI_LAUNCH_RECEIPT="$TASK_TMP/launch/pi.$SPAWN_GEN.receipt"
-  pi_command="$(shell_quote "$FM_ROOT/bin/fm-pi-launch.sh") $(shell_quote "$PI_LAUNCH_RECEIPT") $(shell_quote "$PI_BIN")"
+  pi_command="$(shell_quote "$FM_ROOT/bin/fm-pi-launch.sh") $(shell_quote "$PI_LAUNCH_RECEIPT") $(shell_quote "$PI_NODE_DIR") $(shell_quote "$PI_BIN")"
   LAUNCH=${LAUNCH//__PIBIN__/"$pi_command"}
   ;;
 cursor) LAUNCH=${LAUNCH//__CURSORBIN__/"$(shell_quote "$CURSOR_BIN")"} ;;
