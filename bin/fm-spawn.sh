@@ -406,8 +406,11 @@
 #   $vars and silently breaks ad-hoc `for ... in $pairs` loops).
 # Launch delivery:
 #   Every pane-backed launch receives its complete command from a never-reused
-#   0600 file in a 0700 home-scoped task namespace under /tmp, while the pane
-#   receives only a short source line. T3 Code sends a thread message over
+#   0600 file in a 0700 home-scoped task namespace below TMPDIR (or the home
+#   state directory when unset). The pane receives only a short source line.
+#   Canonical Pi launches preflight the executable in that shell environment
+#   and verify that its process survives startup before reporting success.
+#   T3 Code sends a thread message over
 #   /mcp instead and carries the encoded brief directly.
 #   This keeps commands beyond the terminal's roughly 1,024-byte input boundary
 #   intact, prevents a delayed source line from being rebound by a relaunch, and
@@ -6301,17 +6304,34 @@ agy)
   ;;
 esac
 
-# Per-task temp root: /tmp/fm-<id>/ with Go's build temp nested at gotmp/. Go won't
-# create GOTMPDIR, so mkdir before it is used; fm-teardown removes the whole root.
-# Nested (not a bare /tmp/fm-<id>/gotmp) so other per-task temp can live alongside
-# later, and teardown cleans one deterministic path. GOTMPDIR (not TMPDIR) is the
-# targeted knob: TMPDIR is too broad (affects every program's temp, not just Go's).
-# The root is private (0700) because its path is predictable under a shared
-# /tmp: a root that already exists is reused only as a real directory owned by
-# this user and writable by nobody else, then tightened, so no other local user
-# can plant or swap a file in it. The staged launch command lives in a sibling
-# directory namespaced by home identity, not in this shared per-id root.
-TASK_TMP="/tmp/fm-$ID"
+# Keep Go temp and launch staging together under TMPDIR (or this home's
+# state directory when unset). The home hash prevents cross-home collisions
+# even when equal task ids share a temp base. Teardown uses recorded tasktmp.
+TASK_TMP_BASE=$(cd -- "${TMPDIR:-$STATE_REAL}" && pwd -P) || {
+  echo 'error: cannot resolve task temp base (TMPDIR or home state)' >&2
+  exit 1
+}
+case "$TASK_TMP_BASE" in
+  *$'\n'*|*$'\r'*) echo 'error: task temp base must be a single-line path' >&2; exit 1 ;;
+esac
+task_home=$(cd -- "$FM_HOME" && pwd -P) || exit 1
+if command -v shasum >/dev/null 2>&1; then
+  LAUNCH_HOME_TOKEN=$(printf '%s' "$task_home" | shasum -a 256 | awk '{print $1}')
+else
+  LAUNCH_HOME_TOKEN=$(printf '%s' "$task_home" | sha256sum | awk '{print $1}')
+fi
+case "$LAUNCH_HOME_TOKEN" in
+  *[!0-9a-fA-F]*|'') echo 'error: cannot derive home identity for task staging' >&2; exit 1 ;;
+esac
+TASK_TMP="$TASK_TMP_BASE/fm-$ID+$LAUNCH_HOME_TOKEN"
+if [ "$RELAUNCH" = 1 ]; then
+  previous_tmp=$(awk -F= '/^tasktmp=/ {sub(/^[^=]*=/, ""); print; exit}' "$RELAUNCH_META")
+  # A migrated record has no combined staging root. Do not reuse fixed /tmp.
+  case "$previous_tmp" in
+    /*/"fm-$ID+$LAUNCH_HOME_TOKEN") TASK_TMP=$previous_tmp ;;
+  esac
+fi
+# A reused root must be a real directory owned and writable only by this user.
 if (umask 077 && mkdir "$TASK_TMP") 2>/dev/null; then
   [ "$HARNESS" != polytoken ] || SPAWN_TASK_TMP_CREATED=1
 else
@@ -7637,7 +7657,11 @@ LAUNCH=${LAUNCH//__OMPEXT__/$sq_ompext}
 LAUNCH=${LAUNCH//__OMPWORKERCFG__/$sq_ompcfg}
 LAUNCH=${LAUNCH//__OPINPUT__/$sq_opinput}
 case "$HARNESS" in
-pi | pi-signed) LAUNCH=${LAUNCH//__PIBIN__/"$(shell_quote "$PI_BIN")"} ;;
+pi | pi-signed)
+  PI_LAUNCH_RECEIPT="$TASK_TMP/launch/pi.$SPAWN_GEN.receipt"
+  pi_command="$(shell_quote "$FM_ROOT/bin/fm-pi-launch.sh") $(shell_quote "$PI_LAUNCH_RECEIPT") $(shell_quote "$PI_BIN")"
+  LAUNCH=${LAUNCH//__PIBIN__/"$pi_command"}
+  ;;
 cursor) LAUNCH=${LAUNCH//__CURSORBIN__/"$(shell_quote "$CURSOR_BIN")"} ;;
 gemini) LAUNCH=${LAUNCH//__GEMINISETTINGS__/"$(shell_quote "$STATE_REAL/$ID.gemini-settings.json")"} ;;
 omp)
@@ -7789,33 +7813,11 @@ else
   # A ship or scout works for the active home itself.
   LAUNCH="export FM_HOME=$(shell_quote "$FM_HOME"); $LAUNCH"
 fi
-# Implement the launch-delivery contract in this script's header. The full
-# home-identity hash isolates equal task ids across homes, and the spawn token in
-# the final filename keeps a buffered source line bound to this incarnation.
-spawn_launch_home_token() {
-  local home=$1 root hash
-  root=$(cd "$home" 2>/dev/null && pwd -P) || root=$home
-  if command -v shasum >/dev/null 2>&1; then
-    hash=$(printf '%s' "$root" | shasum -a 256 | awk '{print $1}')
-  elif command -v sha256sum >/dev/null 2>&1; then
-    hash=$(printf '%s' "$root" | sha256sum | awk '{print $1}')
-  else
-    return 1
-  fi
-  case "$hash" in
-    *[!0-9a-fA-F]*|'') return 1 ;;
-  esac
-  printf '%s' "$hash"
-}
-LAUNCH_HOME_TOKEN=$(spawn_launch_home_token "$FM_HOME") || LAUNCH_HOME_TOKEN=
-if [ -z "$LAUNCH_HOME_TOKEN" ]; then
-  echo "error: could not derive a home identity for the staged launch file" >&2
-  exit 1
-fi
+# The spawn token keeps a buffered source line bound to this incarnation.
 case "$SPAWN_GEN" in
   *[!A-Za-z0-9.]*|'') echo "error: spawn incarnation token is not a usable launch-file nonce" >&2; exit 1 ;;
 esac
-LAUNCH_DIR="/tmp/fm-$ID+$LAUNCH_HOME_TOKEN"
+LAUNCH_DIR="$TASK_TMP/launch"
 # Pane-scoped override: git in this worker reads our commit-msg strip without
 # rewriting the project's core.hooksPath. GIT_CONFIG_* takes precedence over
 # config files and is inherited by child git processes. When the home opts in
@@ -7969,7 +7971,7 @@ else
 # Export GOTMPDIR into the crewmate's pane shell so the agent and every child
 # process (go build, go test, ...) inherit it. Sent before the launch command so
 # the env is set when the agent starts; the brief sleep lets the export land.
-spawn_send_text_line "$T" "export GOTMPDIR=$TASK_TMP/gotmp"
+spawn_send_text_line "$T" "export GOTMPDIR=$(shell_quote "$TASK_TMP/gotmp")"
 # Export the compact-adviser kill switch into the pane shell through the same
 # pre-launch channel, so later commands in that shell inherit it too. The launch
 # command independently establishes the value for the agent process itself.
@@ -8153,6 +8155,39 @@ else
   if [ "$ORCA_LAUNCH_ENV_ENABLED" = 1 ]; then
     spawn_orca_wait_launch_consumed
     trap - HUP INT TERM
+  fi
+fi
+if [ "${PI_LAUNCH_RECEIPT:-}" ] && [ "$RAW_LAUNCH" -eq 0 ] && [ "$BACKEND" != t3code ]; then
+  pi_receipt=
+  for ((pi_poll=0; pi_poll<100; pi_poll++)); do
+    if [ -s "$PI_LAUNCH_RECEIPT" ] && IFS= read -r pi_receipt < "$PI_LAUNCH_RECEIPT"; then
+      break
+    fi
+    sleep 0.15
+  done
+  pi_failure=
+  case "$pi_receipt" in
+    'preflight failed') pi_failure='--version failed in the worker shell; check its PATH and Node runtime' ;;
+    'pid '*)
+      pi_pid=${pi_receipt#pid }
+      # Immediate exits (even status zero) must not be mistaken for a worker.
+      sleep 1
+      case "$pi_pid" in
+        ''|*[!0-9]*) pi_failure='invalid startup receipt' ;;
+        *)
+          pi_stat=$(ps -o stat= -p "$pi_pid" 2>/dev/null) || pi_stat=
+          case "$pi_stat" in ''|*Z*) pi_failure='harness exited during startup' ;; esac
+          ;;
+      esac
+      ;;
+    *) pi_failure='no startup receipt from worker shell' ;;
+  esac
+  if [ -n "$pi_failure" ]; then
+    # Leave the failed pane and record available to inspect or clean up.
+    SPAWN_FRESH_COMMIT_PENDING=0
+    printf '%s\n' "$(status_stamp_line "failed: $HARNESS startup: $pi_failure")" >> "$STATE/$ID.status"
+    echo "error: $HARNESS startup: $pi_failure; inspect window $T" >&2
+    exit 1
   fi
 fi
 if [ "$HARNESS" = hermes ] && [ "$RAW_LAUNCH" -eq 0 ]; then
