@@ -4390,7 +4390,10 @@ if [ "$KIND" = ship ] || [ "$KIND" = scout ]; then
     BASE_BRANCH=$(fm_meta_get "$RELAUNCH_META" base_branch)
   else
     if [ "$BASE_BRANCH_SET" -eq 0 ] && [ "$MODE" != local-only ]; then
-      BASE_FORGE=$("$FM_ROOT/bin/fm-project-mode.sh" --forge "$(basename "$PROJ_ABS")") || exit 1
+      BASE_FORGE=$("$FM_ROOT/bin/fm-project-mode.sh" --forge "$(basename "$PROJ_ABS")") || {
+        echo "error: the registry entry for $(basename "$PROJ_ABS") does not resolve to a delivery posture" >&2
+        exit 1
+      }
       if [ "$BASE_FORGE" = none ]; then
         BASE_BRANCH=$("$FM_ROOT/bin/fm-project-mode.sh" --mainline "$(basename "$PROJ_ABS")") || exit 1
         [ -z "$BASE_BRANCH" ] || BASE_BRANCH_SET=1
@@ -4608,8 +4611,19 @@ if [ "$KIND" = ship ]; then
 fi
 
 # Install only after the brief, delivery, and self-publish checks accept the spawn.
-if [ "$KIND" != secondmate ] && [ "$MODE" != local-only ]; then
-  FM_HOME=$FM_HOME "$SCRIPT_DIR/fm-push-firewall.sh" "$PROJ_ABS" || exit 1
+# A linked project uses the primary clone's firewall, just like a leased copy.
+if [ "$KIND" != secondmate ] && [ "$MODE" != local-only ] &&
+  git -C "$PROJ_ABS" remote get-url origin >/dev/null 2>&1; then
+  firewall_root=$PROJ_ABS
+  if [ -f "$PROJ_ABS/.git" ]; then
+    firewall_common=$(git -C "$PROJ_ABS" rev-parse --path-format=absolute --git-common-dir) || exit 1
+    firewall_common=$(cd -- "${firewall_common:?}" && pwd -P) || exit 1
+    case "$firewall_common" in
+      */.git) firewall_root=${firewall_common%/.git} ;;
+      *) echo 'error: cannot resolve the primary clone for firewall installation' >&2; exit 1 ;;
+    esac
+  fi
+  FM_HOME=$FM_HOME "$SCRIPT_DIR/fm-push-firewall.sh" "$firewall_root" "$(basename "$PROJ_ABS")" || exit 1
 fi
 
 BRIEF_DIR_REAL=$(cd "$(dirname "$BRIEF")" && pwd -P)
@@ -6307,7 +6321,9 @@ esac
 # Keep Go temp and launch staging together under TMPDIR (or this home's
 # state directory when unset). The home hash prevents cross-home collisions
 # even when equal task ids share a temp base. Teardown uses recorded tasktmp.
-TASK_TMP_BASE=$(cd -- "${TMPDIR:-$STATE_REAL}" && pwd -P) || {
+mkdir -p "$STATE" || exit 1
+STATE_REAL=$(cd -- "$STATE" && pwd -P) || exit 1
+TASK_TMP_BASE=$(CDPATH='' cd -- "${TMPDIR:-$STATE_REAL}" && pwd -P) || {
   echo 'error: cannot resolve task temp base (TMPDIR or home state)' >&2
   exit 1
 }
@@ -6348,8 +6364,6 @@ mkdir -p "$TASK_TMP/gotmp"
 # state/<id>.turn-ended when the agent finishes a turn. Worktree-resident hooks
 # and token pointers stay out of git's view so they never block teardown's dirty
 # check or leak into a commit.
-mkdir -p "$STATE"
-STATE_REAL=$(cd "$STATE" && pwd -P)
 TURNEND="$STATE_REAL/$ID.turn-ended"
 exclude_path() {
   local rel=$1 EXCL

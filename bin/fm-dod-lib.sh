@@ -546,7 +546,7 @@ fm_pre_pr_evidence() {
 Before the PR step (or starting a pipeline that opens a PR), commit a focused regression flow that covers the changed behavior.
 For a UI task, record the passing flow only when recording was explicitly requested; keep the recording under this task's private recordings directory, not in Git.
 For a task with no UI, attach focused passing automated tests; otherwise, when recording wasn't requested, attach passing flow results without a recording.
-Report the committed branch, exact HEAD, and artifact path, then append `paused: awaiting pre-PR evidence approval` and end the turn.
+Report the committed branch, exact HEAD, and artifact path, then append `paused [at=<epoch>]: awaiting pre-PR evidence approval` and end the turn.
 Do not create a PR or start a publishing pipeline until firstmate relays explicit approval of that exact HEAD and evidence.
 If HEAD changes, refresh the evidence and obtain approval again before publishing.
 
@@ -662,14 +662,19 @@ EOF
 Delivery contract: mode=direct-PR$contract_consent
 Ship branch: $branch
 This task ships **direct-PR** without the no-mistakes pipeline.
+Do NOT run /no-mistakes.
 The task is complete only when committed on your branch.
 EOF
       [ "$skiptest" = on ] || fm_pre_pr_evidence
       cat <<EOF
 Push only your feature branch and use \`gh-axi pr create --draft\`$pr_base.
-Report the full draft URL in a \`paused\` line and wait for the supervisor to authorize marking it ready.
+Append \`paused [at=<epoch>]: {draft URL; awaiting approval to mark ready}\` and wait for authorization to mark it ready.
+After that approval, mark it ready with \`gh-axi pr ready <number>\`.
+Before you report done, read the PR back from the forge and confirm it is not a draft $draft_check
+If you deliberately keep the PR a draft, append \`paused [at=<epoch>]: {why the PR stays a draft}\` instead of done.
 Once it is ready, append \`done [at=<epoch>]: PR {url}\` and stop.
-Never merge the PR; the configured merge authority uses the guarded merge rail.
+Do not merge the PR yourself.
+The configured merge authority decides whether to merge the PR; firstmate relays the outcome.
 EOF
       ;;
     direct-PR:*)

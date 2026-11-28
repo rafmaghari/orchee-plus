@@ -23,7 +23,7 @@ fake=$(fm_test_make_spawn_fakebin "$fixture/fake")
 mv "$fake/tmux" "$fake/tmux-stub"
 export PANE_SCRIPT="$fixture/pane.sh" PANE_LOG="$fixture/pane.log"
 export PANE_RECORD="$fixture/invocations" PANE_MODE="${1:-health}"
-export PANE_PATH="$fake:$PATH"
+export PANE_PATH="$fake:$PATH" FM_FAKE_PI_RECEIPT=0
 cat > "$fake/tmux" <<'SH'
 #!/usr/bin/env bash
 set -eu

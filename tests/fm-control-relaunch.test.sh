@@ -2836,6 +2836,8 @@ case "${1:-} ${2:-}" in
     case "$payload" in
       ". '"*"'") staged=${payload#". '"}; staged=${staged%"'"}; [ ! -f "$staged" ] || payload=$(cat "$staged") ;;
     esac
+    . "${0%/*}/pi-launch-fixture.sh"
+    fm_test_pi_launch_receipt "$payload" "${FM_TEST_SUITE_PID:-$PPID}"
     case "$payload" in
       *'encode launch-brief'* | *'Firstmate operational input waiting: read'*)
         printf '%s\n' "$payload" > "$D/launched-command"
@@ -2867,6 +2869,7 @@ esac
 exit 0
 SH
   chmod +x "$fb/herdr"
+  cp "$ROOT/tests/pi-launch-fixture.sh" "$fb/pi-launch-fixture.sh"
   cat > "$fb/ps" <<'SH'
 #!/usr/bin/env bash
 if [ -f "$FM_FAKE_DIR/herdr-agent-registration" ]; then

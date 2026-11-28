@@ -231,6 +231,7 @@ grep -qx 'kind=scout' "$META" || { echo "error: task $ID is not a scout task (ki
 # captain's project binding, so promotion takes it from the registry rather than
 # from a flag firstmate must remember.
 PROMOTE_PROJECT=$(sed -n 's/^project=//p' "$META" | head -n 1)
+PROMOTE_PROJECT_NAME=
 if [ -n "$PROMOTE_PROJECT" ]; then
   PROMOTE_PROJECT_NAME=$(basename "$PROMOTE_PROJECT")
   if ! PROMOTE_STANDING_FORGE=$("$FM_ROOT/bin/fm-project-mode.sh" --forge "$PROMOTE_PROJECT_NAME"); then
@@ -346,8 +347,10 @@ EOF
     printf '%s\n' "$PROMOTION_ASK_USER_BLOCK"
   fi
   printf '\n'
-  local skiptest
-  skiptest=$(FM_HOME=$FM_HOME "$SCRIPT_DIR/fm-project-mode.sh" --skiptest "$PROMOTE_PROJECT_NAME") || return 1
+  local skiptest=off
+  if [ -n "$PROMOTE_PROJECT_NAME" ]; then
+    skiptest=$(FM_HOME=$FM_HOME "$SCRIPT_DIR/fm-project-mode.sh" --skiptest "$PROMOTE_PROJECT_NAME") || return 1
+  fi
   fm_dod_block "$MODE" "$ID" "$BRANCH" "$FORGE" "$BASE_BRANCH" "$UPSTREAM_CONSENT" "$PR_TEXT" "$skiptest"
 }
 mkdir -p "$DATA/$ID"

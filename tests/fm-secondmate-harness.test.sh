@@ -874,6 +874,8 @@ case "${1:-}" in
           case "$a" in
             ". '"*"'") staged=${a#". '"}; staged=${staged%"'"}; [ ! -f "$staged" ] || a=$(cat "$staged") ;;
           esac
+          . "${0%/*}/pi-launch-fixture.sh"
+          fm_test_pi_launch_receipt "$a" "${FM_TEST_SUITE_PID:-$PPID}"
           printf '%s\n' "$a" >> "$FM_FAKE_LAUNCH_LOG"
         fi
         prev=$a
@@ -885,6 +887,7 @@ esac
 exit 0
 SH
   chmod +x "$fakebin/tmux"
+  cp "$ROOT/tests/pi-launch-fixture.sh" "$fakebin/pi-launch-fixture.sh"
   fm_fake_exit0 "$fakebin" pi
   # BASE_PATH deliberately omits the developer's node, which the trust
   # registration below needs, so link the real one in rather than presenting a
@@ -2830,7 +2833,8 @@ test_config_reread_bootstrap_path_and_spawn_flexibility() {
   fm_config_reread_mark_pending "$stale" "$stale.pending" \
     || fail "could not create spawn stale reread marker"
   launchlog="$w/spawn-flex.launch.log"
-  spawn_secondmate_capture "$w" sm-flex "$sm" "$launchlog" --harness pi >/dev/null 2>&1
+  local out
+  out=$(spawn_secondmate_capture "$w" sm-flex "$sm" "$launchlog" --harness pi 2>&1) || fail "$out"
   assert_no_reread_pending "$sm"
   assert_no_reread_instructions "$sm"
   launch=$(cat "$launchlog")

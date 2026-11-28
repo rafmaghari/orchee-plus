@@ -207,8 +207,10 @@ case "${1:-}" in
             staged=${a#". '"}
             staged=${staged%"'"}
             if [ -f "$staged" ]; then
-              . "${0%/*}/pi-launch-fixture.sh"
-              fm_test_pi_launch_receipt "$(cat "$staged")" "${FM_TEST_SUITE_PID:-$PPID}"
+              if [ "${FM_FAKE_PI_RECEIPT:-1}" = 1 ]; then
+                . "${0%/*}/pi-launch-fixture.sh"
+                fm_test_pi_launch_receipt "$(cat "$staged")" "${FM_TEST_SUITE_PID:-$PPID}"
+              fi
               if grep -q -- 'opencode.* --standalone --prompt' "$staged"; then
                 fake_opencode_launched
               fi
