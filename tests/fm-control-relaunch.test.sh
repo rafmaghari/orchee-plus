@@ -35,11 +35,7 @@ SPAWN="$ROOT/bin/fm-spawn.sh"
 PROMOTE="$ROOT/bin/fm-promote.sh"
 BRIEF="$ROOT/bin/fm-brief.sh"
 X_LINK="$ROOT/bin/fm-x-link.sh"
-# fm_test_tmproot's own cleanup trap fires when its command substitution exits,
-# so recreate the root before resolving it and clean it up from this file's trap.
-TMP_ROOT=$(fm_test_tmproot fm-control-relaunch)
-mkdir -p "$TMP_ROOT"
-TMP_ROOT=$(cd "$TMP_ROOT" && pwd)
+TMP_ROOT=$(fm_test_tmproot fm-control-relaunch) || exit 1
 TASK_TMPS=()
 
 relaunch_cleanup() {
@@ -77,6 +73,8 @@ case "${1:-}" in
       case "$payload" in
         ". '"*"'") staged=${payload#". '"}; staged=${staged%"'"}; [ ! -f "$staged" ] || payload=$(cat "$staged") ;;
       esac
+      . "${0%/*}/pi-launch-fixture.sh"
+      fm_test_pi_launch_receipt "$payload" "${FM_TEST_SUITE_PID:-$PPID}"
       printf '%s\n' "$payload" >> "$D/literal"
       case "$payload" in
         /exit|/quit)
@@ -176,6 +174,7 @@ esac
 exit 0
 SH
   chmod +x "$fb/tmux"
+  cp "$ROOT/tests/pi-launch-fixture.sh" "$fb/pi-launch-fixture.sh"
   cat > "$fb/sleep" <<'SH'
 #!/usr/bin/env bash
 [ -z "${FM_FAKE_LOCK_WAITING:-}" ] || : > "$FM_FAKE_LOCK_WAITING"
@@ -2837,6 +2836,8 @@ case "${1:-} ${2:-}" in
     case "$payload" in
       ". '"*"'") staged=${payload#". '"}; staged=${staged%"'"}; [ ! -f "$staged" ] || payload=$(cat "$staged") ;;
     esac
+    . "${0%/*}/pi-launch-fixture.sh"
+    fm_test_pi_launch_receipt "$payload" "${FM_TEST_SUITE_PID:-$PPID}"
     case "$payload" in
       *'encode launch-brief'* | *'Firstmate operational input waiting: read'*)
         printf '%s\n' "$payload" > "$D/launched-command"
@@ -2868,6 +2869,7 @@ esac
 exit 0
 SH
   chmod +x "$fb/herdr"
+  cp "$ROOT/tests/pi-launch-fixture.sh" "$fb/pi-launch-fixture.sh"
   cat > "$fb/ps" <<'SH'
 #!/usr/bin/env bash
 if [ -f "$FM_FAKE_DIR/herdr-agent-registration" ]; then

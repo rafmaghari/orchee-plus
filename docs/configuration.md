@@ -1363,13 +1363,17 @@ Use `bin/fm-brain-import.py --help` for the command syntax (requires Python 3).
 Run it against a consistent, trusted source snapshot and an existing, disjoint staging home on a local filesystem that supports hard links.
 Keep the staging home offline and do not start a session or another import while it runs.
 The command defaults to a read-only plan, and both modes refuse any destination session-lock or acquisition marker, including stale ones.
-After reviewing the plan, use `--apply` to copy missing files privately without overwriting existing content.
-Identical files are skipped, conflicts stop preflight, and incomplete copies can be retried after resolving an I/O error.
+After reviewing the plan, use `--apply` to copy missing files privately without overwriting existing imported files.
+Identical files are skipped, conflicts stop preflight, and incomplete copies can be retried against the same snapshot after resolving an I/O error.
 
 The allowlist covers preferences, the project registry, backlog and done archive, both learnings forms, the historical decisions ledger, and reports and evidence under `data/` or individual task directories.
 Selected settings are `backend`, `crew-harness`, `startup-memory-budget`, `calm`, and `backlog-backend`.
 It does not copy `state/`, project clones, generated task status, credentials, or hidden artifact files.
-Import does not interpret or rewrite file contents; check that selected artifacts are safe to copy and keep both homes private.
+Both modes leave the destination's local brief include and all brief addenda in place; never move them aside to isolate imported memory.
+The default `--text-only` mode accepts UTF-8 Markdown, metadata, status, TOML, JSON, text, and logs (and the selected extensionless settings) up to 1 MiB, excluding NUL bytes.
+The plan prints the count and bytes skipped, and apply writes private references in `data/ARTIFACTS.md`, `data/artifacts-index.tsv` (relative path, absolute source path, bytes, mtime in epoch nanoseconds), and each affected task's `ARTIFACTS.md`.
+Keep the snapshot at the same path to resolve these references; the index does not copy skipped files.
+Use `--with-artifacts` only to opt into copying all selected files, including media and large files.
 Review backlogged in-flight ownership, host-specific settings, project paths, and open decisions before starting the new home; the import does not adopt running tasks or replay decisions.
 
 ## External memory tiers (Memory layering section)

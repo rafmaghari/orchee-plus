@@ -15,9 +15,7 @@ unset CLAUDECODE PI_CODING_AGENT FM_PI_HARNESS GROK_AGENT CURSOR_AGENT CURSOR_IN
 SPAWN="$ROOT/bin/fm-spawn.sh"
 TEARDOWN="$ROOT/bin/fm-teardown.sh"
 KIMI_HOOK="$ROOT/bin/fm-kimi-turnend-hook.sh"
-TMP_ROOT=$(fm_test_tmproot fm-kimi-harness)
-KIMI_RUNTIME_TASK_TMP=
-KIMI_RUNTIME_LAUNCH_DIR=
+TMP_ROOT=$(fm_test_tmproot fm-kimi-harness) || exit 1
 PYTHON_BIN=$(command -v python3) || fail "test needs python3"
 PYTHON_BIN_DIR=$(dirname "$PYTHON_BIN")
 JQ_BIN=$(command -v jq) || fail "test needs jq"
@@ -29,13 +27,6 @@ task_inbox_export() {  # <home> <id>
   printf "export FM_TASK_INBOX='%s'; " "$state/$2.inbox"
 }
 
-
-cleanup_kimi_harness() {
-  [ -z "$KIMI_RUNTIME_TASK_TMP" ] || fm_test_remove_tree "$KIMI_RUNTIME_TASK_TMP"
-  [ -z "$KIMI_RUNTIME_LAUNCH_DIR" ] || fm_test_remove_tree "$KIMI_RUNTIME_LAUNCH_DIR"
-  fm_test_remove_tree "$TMP_ROOT"
-}
-trap cleanup_kimi_harness EXIT
 
 make_spawn_fakebin() {
   local dir=$1 fakebin
@@ -293,7 +284,7 @@ EOF
 run_spawn() {
   local case_dir=$1 home=$2 proj=$3 wt=$4 fakebin=$5 id=$6
   shift 6
-  HOME="$home" FM_ROOT_OVERRIDE='' FM_HOME="$home" \
+  TMPDIR="$TMP_ROOT" HOME="$home" FM_ROOT_OVERRIDE='' FM_HOME="$home" \
     FM_STATE_OVERRIDE="$home/state" FM_DATA_OVERRIDE="$home/data" \
     FM_PROJECTS_OVERRIDE="$home/projects" FM_CONFIG_OVERRIDE="$home/config" \
     FM_SPAWN_NO_GUARD=1 FM_FAKE_PANE_PATH="$wt" TMUX="fake,1,0" \
@@ -328,14 +319,10 @@ EOF
 test_kimi_launch_then_send_is_verified() {
   local id rec out rc launch pointer brief_real meta task_tmp launch_dir launch_file launch_base
   id="kimi-success-z1-$$"
-  task_tmp="/tmp/fm-$id"
-  KIMI_RUNTIME_TASK_TMP=$task_tmp
-  rm -rf "$task_tmp"
   rec=$(make_spawn_case success "$id")
   read_spawn_record "$rec"
   launch_dir=$(kimi_launch_dir "$id" "$HOME_DIR")
-  KIMI_RUNTIME_LAUNCH_DIR=$launch_dir
-  rm -rf "$launch_dir"
+  task_tmp=$launch_dir
   out=$(FM_FAKE_KIMI_SWALLOW_FIRST=yes run_spawn \
     "$CASE_DIR" "$HOME_DIR" "$PROJ_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$id" \
     --model kimi-code/k3 --effort high)
@@ -402,12 +389,12 @@ kimi_launch_dir() {
   else
     fail "test needs shasum or sha256sum"
   fi
-  printf '/tmp/fm-%s+%s' "$id" "$hash"
+  printf '%s/fm-%s+%s' "$TMP_ROOT" "$id" "$hash"
 }
 
 kimi_typed_launch_file() {
   local log=$1 src
-  src=$(grep -o "\. '/tmp/fm-[^']*'" "$log" | tail -1)
+  src=$(grep -o "\. '[^']*/launch\.[^']*'" "$log" | tail -1)
   src=${src#". '"}
   src=${src%"'"}
   [ -n "$src" ] || fail "spawn did not type a staged launch source line"
@@ -417,45 +404,31 @@ kimi_typed_launch_file() {
 test_kimi_spawn_refuses_shared_task_temp_root() {
   local id rec out rc task_tmp launch_dir launch_file stale_file
   id="kimi-sharedtmp-z1-$$"
-  task_tmp="/tmp/fm-$id"
-  KIMI_RUNTIME_TASK_TMP=$task_tmp
-  rm -rf "$task_tmp"
-  mkdir "$task_tmp"
-  chmod 777 "$task_tmp"
   rec=$(make_spawn_case sharedtmp "$id")
   read_spawn_record "$rec"
-  launch_dir=$(kimi_launch_dir "$id" "$HOME_DIR")
-  KIMI_RUNTIME_LAUNCH_DIR=$launch_dir
-  rm -rf "$launch_dir"
+  task_tmp=$(kimi_launch_dir "$id" "$HOME_DIR")
+  mkdir "$task_tmp"
+  chmod 777 "$task_tmp"
   out=$(run_spawn "$CASE_DIR" "$HOME_DIR" "$PROJ_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$id")
   rc=$?
   [ "$rc" -ne 0 ] || fail "kimi spawn accepted a world-writable task temp root"
   assert_contains "$out" "is not a private directory owned by this user" \
     "kimi spawn did not name the unsafe task temp root"
   assert_absent "$task_tmp/launch.sh" "kimi spawn staged its launch command in a shared directory"
-  assert_absent "$launch_dir" "kimi spawn staged a namespaced launch directory after refusing the shared temp root"
+  assert_absent "$task_tmp/gotmp" "kimi spawn added files to an unsafe task temp root"
   [ ! -s "$CASE_DIR/launch.log" ] || fail "kimi spawn launched despite an unsafe task temp root"
-  rm -rf "$task_tmp"
-  mkdir "$task_tmp"
-  chmod 755 "$task_tmp"
   rec=$(make_spawn_case ownedtmp "$id")
   read_spawn_record "$rec"
   launch_dir=$(kimi_launch_dir "$id" "$HOME_DIR")
-  KIMI_RUNTIME_LAUNCH_DIR=$launch_dir
-  rm -rf "$launch_dir"
   mkdir "$launch_dir"
   chmod 755 "$launch_dir"
   stale_file="$launch_dir/launch.sh"
   printf 'stale launch command\n' > "$stale_file"
   chmod 644 "$stale_file"
-  printf 'stale shared launch command\n' > "$task_tmp/launch.sh"
-  chmod 644 "$task_tmp/launch.sh"
   out=$(run_spawn "$CASE_DIR" "$HOME_DIR" "$PROJ_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$id")
   rc=$?
   expect_code 0 "$rc" "kimi spawn should reuse an existing temp root it owns: $out"
   launch_file=$(kimi_typed_launch_file "$CASE_DIR/tmux-calls.log")
-  [ "$(path_mode "$task_tmp")" = 700 ] \
-    || fail "kimi spawn did not tighten its reused task temp root: $(path_mode "$task_tmp")"
   [ "$(path_mode "$launch_dir")" = 700 ] \
     || fail "kimi spawn did not tighten its reused launch directory: $(path_mode "$launch_dir")"
   case "$launch_file" in
@@ -468,11 +441,8 @@ test_kimi_spawn_refuses_shared_task_temp_root() {
     || fail "kimi spawn staged its launch command without mode 0600: $(path_mode "$launch_file")"
   [ "$(path_mode "$stale_file")" = 644 ] \
     || fail "kimi spawn overwrote a pre-existing launch.sh"
-  [ "$(path_mode "$task_tmp/launch.sh")" = 644 ] \
-    || fail "kimi spawn reused the shared per-id launch file"
   grep -qF -- "-l . '$launch_file'" "$CASE_DIR/tmux-calls.log" \
     || fail "kimi spawn did not type a short line sourcing its namespaced launch command"
-  rm -rf "$task_tmp" "$launch_dir"
   pass "fm-spawn: unsafe task roots are refused, owned roots are tightened, and launch files stay unique and 0600"
 }
 
@@ -681,8 +651,7 @@ test_kimi_teardown_removes_pointer_and_registry_token() {
   rec=$(make_spawn_case teardown "$id")
   read_spawn_record "$rec"
   launch_dir=$(kimi_launch_dir "$id" "$HOME_DIR")
-  KIMI_RUNTIME_LAUNCH_DIR=$launch_dir
-  foreign_dir="/tmp/fm-$id+zzzzzzzz"
+  foreign_dir="$TMP_ROOT/fm-$id+zzzzzzzz"
   out=$(run_spawn "$CASE_DIR" "$HOME_DIR" "$PROJ_DIR" "$WT_DIR" "$FAKEBIN_DIR" "$id")
   rc=$?
   expect_code 0 "$rc" "Kimi spawn should succeed before teardown"

@@ -372,14 +372,39 @@ fm_test_nonplatform_binary() {
   printf '%s\n' "$copy"
 }
 
-# Remove a fixture tree even when it holds a read-only directory, such as the
-# spawn-owned state/<id>.git-hooks strip directory.
+# Resolve a cleanup target against the temp base captured before fixture setup.
+# A failed allocation followed by `cd "$empty" && pwd` can name the checkout.
+# Validate before chmod, process reaping, or removal, not just before rm.
+fm_test_cleanup_path() {
+  local path=${1%/} parent physical home
+  case "$path" in /*/*) ;; *) return 1 ;; esac
+  [ ! -L "$path" ] || return 1
+  if [ -d "$path" ]; then
+    physical=$(CDPATH='' cd -P -- "$path" && pwd -P) || return 1
+  else
+    parent=$(CDPATH='' cd -P -- "${path%/*}" && pwd -P) || return 1
+    physical="${parent%/}/${path##*/}"
+  fi
+  case "$physical" in "${FM_TEST_TMPDIR%/}"/*) ;; *) return 1 ;; esac
+  # With '/' as TMPDIR there is no useful confinement boundary.
+  [ "$FM_TEST_TMPDIR" != / ] || return 1
+  home=$(CDPATH='' cd -P -- "${HOME:?}" && pwd -P 2>/dev/null) || home=$HOME
+  case "$home" in "$physical"|"$physical"/*) return 1 ;; esac
+  [ ! -e "$physical/.git" ] && [ ! -L "$physical/.git" ] || return 1
+  printf '%s\n' "$physical"
+}
+
+# Also handle read-only fixture directories (e.g. stripped Git hooks).
 fm_test_remove_tree() {
-  local dir=$1
-  if [ -d "$dir" ] && [ ! -L "$dir" ]; then
+  local dir
+  dir=$(fm_test_cleanup_path "${1:-}") || {
+    printf 'refusing unsafe fixture cleanup: %s\n' "${1:-<empty>}" >&2
+    return 1
+  }
+  if [ -d "$dir" ]; then
     find "$dir" -type d -exec chmod u+rwx {} + 2>/dev/null || true
   fi
-  rm -rf "$dir"
+  rm -rf -- "${dir:?}"
 }
 
 # --- fixture-root process reaping -------------------------------------------
@@ -393,8 +418,8 @@ fm_test_remove_tree() {
 # unique per-run root path, never a script or process name, so it cannot reach
 # another home's processes; this shell and its ancestors are never signalled.
 fm_test_reap_root_processes() {  # <root>
-  local root=${1%/} chain pid pids signal i
-  [ -n "$root" ] && [ "$root" != / ] || return 0
+  local root chain pid pids signal i
+  root=$(fm_test_cleanup_path "${1:-}") || return 0
   chain=" "
   pid=$$
   while [ -n "$pid" ] && [ "$pid" -gt 1 ] 2>/dev/null; do
@@ -421,13 +446,13 @@ fm_test_cleanup() {
   fm_test_reap_watchers
   fm_test_reap_procevent_homes
   for d in "${FM_TEST_CLEANUP_DIRS[@]:-}"; do
-    [ -n "$d" ] && fm_test_remove_tree "$d"
+    [ -n "$d" ] && { fm_test_remove_tree "$d" || true; }
   done
   if [ -f "$FM_TEST_CLEANUP_REGISTRY" ]; then
     while IFS= read -r d; do
       [ -n "$d" ] || continue
       fm_test_reap_root_processes "$d"
-      fm_test_remove_tree "$d"
+      fm_test_remove_tree "$d" || true
     done < "$FM_TEST_CLEANUP_REGISTRY"
     rm -f "$FM_TEST_CLEANUP_REGISTRY"
   fi
@@ -441,7 +466,7 @@ fm_test_tmproot() {
   root=$(cd -P -- "$root" && pwd -P) || return 1
   if ! printf '%s\n%s\n' "$$" "$FM_TEST_OWNER_IDENTITY" > "$root/.fm-test-fixture" ||
     ! printf '%s\n' "$root" >> "$FM_TEST_CLEANUP_REGISTRY"; then
-    rm -rf "$root"
+    fm_test_remove_tree "$root" || true
     return 1
   fi
   printf '%s\n' "$root"
@@ -453,7 +478,7 @@ trap 'fm_test_cleanup; exit 143' TERM
 trap 'fm_test_cleanup; exit 129' HUP
 trap 'fm_test_cleanup; exit 131' QUIT
 
-TREEHOUSE_ROOT=$(fm_test_tmproot fm-treehouse-pool)
+TREEHOUSE_ROOT=$(fm_test_tmproot fm-treehouse-pool) || return 1
 export TREEHOUSE_ROOT
 
 # fm_test_reap_orphans: best-effort sweep for fixture roots left behind by a
@@ -485,7 +510,7 @@ fm_test_reap_orphans() {
     [ $((now - mtime)) -ge "$FM_TEST_ORPHAN_MAX_AGE_SECONDS" ] || continue
     dir=$(dirname "$marker")
     fm_test_reap_root_processes "$dir"
-    fm_test_remove_tree "$dir"
+    fm_test_remove_tree "$dir" || true
   done
 }
 

@@ -77,4 +77,59 @@ test_refusals() {
   pass "live lock, conflicts, and links stop import without modifying source or destination files"
 }
 
-fm_test_run test_import test_refusals
+test_text_only() {
+  local source="$TMP_ROOT/text source" target="$TMP_ROOT/text target" out mode
+  mkdir -p "$source/data/widget/evidence" "$source/data/evidence" "$target" "$TMP_ROOT/full"
+  printf 'clip' > "$source/data/widget/evidence/clip.mp4"
+  printf '\000binary' > "$source/data/evidence/binary.txt"
+  dd if=/dev/zero bs=1048576 count=1 2>/dev/null | tr '\000' a > "$source/data/evidence/limit.log"
+  cp "$source/data/evidence/limit.log" "$source/data/evidence/large.log"
+  printf 'a' >> "$source/data/evidence/large.log"
+  out=$(python3 "$IMPORT" "$source" "$target") || fail 'default preview failed'
+  assert_contains "$out" 'skipped 3 files (1048588 bytes)' 'default preview reports skipped bytes'
+  [[ "$out" != *'would copy data/widget/evidence/clip.mp4'* ]] || fail 'preview would copy media'
+  [ -z "$(find "$target" -mindepth 1 -print)" ] || fail 'preview wrote to target'
+  python3 "$IMPORT" "$source" "$target" --apply --text-only >/dev/null || fail 'text-only apply failed'
+  [ -f "$target/data/evidence/limit.log" ] || fail 'text at exactly 1 MiB was rejected'
+  for mode in data/widget/evidence/clip.mp4 data/evidence/large.log data/evidence/binary.txt; do
+    [ ! -e "$target/$mode" ] || fail "copied skipped file: $mode"
+  done
+  python3 "$IMPORT" "$source" "$TMP_ROOT/full" --apply --with-artifacts >/dev/null || fail 'artifact opt-in failed'
+  cmp "$source/data/widget/evidence/clip.mp4" "$TMP_ROOT/full/data/widget/evidence/clip.mp4" || fail 'artifact opt-in did not copy media'
+  pass 'default text-only, byte cap, binary filtering, and artifact opt-in'
+}
+
+test_artifact_index() {
+  local source="$TMP_ROOT/index source" target="$TMP_ROOT/index target" out
+  mkdir -p "$source/data/widget/evidence" "$target/data/widget"
+  printf 'clip' > "$source/data/widget/evidence/clip.mp4"
+  printf '# Existing notes\n' > "$target/data/widget/ARTIFACTS.md"
+  python3 "$IMPORT" "$source" "$target" --apply >/dev/null || fail 'index apply failed'
+  python3 - "$source" "$target" <<'PY' || fail 'references must index absolute paths and metadata without copying'
+import csv
+from pathlib import Path
+import sys
+source, target = (Path(p).resolve() for p in sys.argv[1:])
+relative = 'data/widget/evidence/clip.mp4'
+clip = source / relative
+with (target / 'data/artifacts-index.tsv').open(newline='') as stream:
+    rows = list(csv.DictReader(stream, delimiter='\t'))
+assert rows == [{'relative_path': relative, 'absolute_source_path': str(clip),
+                 'bytes': str(clip.stat().st_size), 'mtime_ns': str(clip.stat().st_mtime_ns)}]
+assert str(clip) in (target / 'data/ARTIFACTS.md').read_text()
+note = (target / 'data/widget/ARTIFACTS.md').read_text()
+assert note.startswith('# Existing notes\n')
+assert 'Artifacts (kept in old home)' in note and str(clip) in note
+assert not (target / relative).exists()
+PY
+  out=$(python3 "$IMPORT" "$source" "$target" --apply) || fail 'index rerun failed'
+  assert_contains "$out" '0 files to copy' 'rerun should not recopy'
+  [ "$(grep -Fc 'Artifacts (kept in old home)' "$target/data/widget/ARTIFACTS.md")" = 1 ] || fail 'rerun duplicated the index'
+  pass 'artifact indexes reference old-home files without copying them and can be rerun'
+}
+
+if [ "$#" -gt 0 ]; then
+  fm_test_run "$@"
+else
+  fm_test_run test_import test_refusals test_text_only test_artifact_index
+fi

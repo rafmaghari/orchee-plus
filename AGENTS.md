@@ -70,7 +70,7 @@ Treat `data/captain.md` as the domain-local record of captain preferences, optio
 
 ## 3. Session start (run once at every session start)
 
-- Run `bin/fm-session-start.sh` exactly once at session start.
+- Run `bin/fm-session-start.sh` exactly once at session start; when staging an [offline brain import](docs/configuration.md#offline-brain-import), leave destination `config/brief-include.md` and `config/brief-addendum*` in place.
 - Its header is the single owner of composed commands, ordering, and digest contents.
 - `bin/fm-supervision-instructions.sh` renders the emitted supervision block from `docs/supervision-protocols/`.
 - Do not reimplement it by separately running its lock, bootstrap, initial wake-drain, or deferred-network components.

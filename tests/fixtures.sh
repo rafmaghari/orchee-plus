@@ -206,8 +206,14 @@ case "${1:-}" in
           ". '"*"'")
             staged=${a#". '"}
             staged=${staged%"'"}
-            if [ -f "$staged" ] && grep -q -- 'opencode.* --standalone --prompt' "$staged"; then
-              fake_opencode_launched
+            if [ -f "$staged" ]; then
+              if [ "${FM_FAKE_PI_RECEIPT:-1}" = 1 ]; then
+                . "${0%/*}/pi-launch-fixture.sh"
+                fm_test_pi_launch_receipt "$(cat "$staged")" "${FM_TEST_SUITE_PID:-$PPID}"
+              fi
+              if grep -q -- 'opencode.* --standalone --prompt' "$staged"; then
+                fake_opencode_launched
+              fi
             fi
             ;;
         esac
@@ -279,6 +285,7 @@ esac
 exit 0
 SH
   chmod +x "$fakebin/tmux"
+  cp "$ROOT/tests/pi-launch-fixture.sh" "$fakebin/pi-launch-fixture.sh"
 }
 
 # fm_test_fake_tmux_send <fakebin>
