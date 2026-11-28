@@ -13,10 +13,9 @@ mkdir -p "$SOURCE/data/learnings" "$SOURCE/data/reports" "$SOURCE/data/evidence"
   "$SOURCE/data/example/evidence" "$SOURCE/config" "$SOURCE/state" "$SOURCE/projects" "$TARGET"
 files=(data/captain.md data/captain-shared.md data/projects.md data/backlog.md data/done-archive.md
   data/learnings.md data/learnings/HOT.md data/learnings/INDEX-compact.md data/decisions.md
-  data/reports/report.md data/evidence/result.txt data/example/report.md data/example/evidence/result.txt
-  config/backend config/crew-harness config/startup-memory-budget)
+  data/example/report.md data/decision-orca.json config/backend config/crew-harness config/startup-memory-budget)
 excluded=(state/.lock state/task.meta data/example/status.log .env config/watch.env config/cmux-socket-password
-  data/decision-orca.json projects/sentinel data/evidence/.env)
+  data/reports/report.md data/evidence/result.txt data/example/evidence/result.txt projects/sentinel data/evidence/.env)
 for path in "${files[@]}" "${excluded[@]}"; do
   printf 'fixture %s\n' "$path" > "$SOURCE/$path"
 done
@@ -63,7 +62,7 @@ test_refusals() {
   target="$TMP_ROOT/link-test"
   mkdir "$target"
   ln -s "$SOURCE/state/.lock" "$SOURCE/data/evidence/linked"
-  out=$(python3 "$IMPORT" "$SOURCE" "$target" --dry-run 2>&1) && fail 'source symlink was accepted'
+  out=$(python3 "$IMPORT" "$SOURCE" "$target" --dry-run --with-artifacts 2>&1) && fail 'artifact opt-in followed a source symlink'
   assert_contains "$out" 'data/evidence/linked' 'source symlink refusal should identify the path'
   mv "$SOURCE/data/evidence/linked" "$TMP_ROOT/link.saved"
   target="$TMP_ROOT/redirect"
@@ -77,31 +76,119 @@ test_refusals() {
   pass "live lock, conflicts, and links stop import without modifying source or destination files"
 }
 
-test_text_only() {
-  local source="$TMP_ROOT/text source" target="$TMP_ROOT/text target" out mode
-  mkdir -p "$source/data/widget/evidence" "$source/data/evidence" "$target" "$TMP_ROOT/full"
-  printf 'clip' > "$source/data/widget/evidence/clip.mp4"
-  printf '\000binary' > "$source/data/evidence/binary.txt"
-  dd if=/dev/zero bs=1048576 count=1 2>/dev/null | tr '\000' a > "$source/data/evidence/limit.log"
-  cp "$source/data/evidence/limit.log" "$source/data/evidence/large.log"
-  printf 'a' >> "$source/data/evidence/large.log"
-  out=$(python3 "$IMPORT" "$source" "$target") || fail 'default preview failed'
-  assert_contains "$out" 'skipped 3 files (1048588 bytes)' 'default preview reports skipped bytes'
-  [[ "$out" != *'would copy data/widget/evidence/clip.mp4'* ]] || fail 'preview would copy media'
-  [ -z "$(find "$target" -mindepth 1 -print)" ] || fail 'preview wrote to target'
-  python3 "$IMPORT" "$source" "$target" --apply --text-only >/dev/null || fail 'text-only apply failed'
-  [ -f "$target/data/evidence/limit.log" ] || fail 'text at exactly 1 MiB was rejected'
-  for mode in data/widget/evidence/clip.mp4 data/evidence/large.log data/evidence/binary.txt; do
-    [ ! -e "$target/$mode" ] || fail "copied skipped file: $mode"
-  done
-  python3 "$IMPORT" "$source" "$TMP_ROOT/full" --apply --with-artifacts >/dev/null || fail 'artifact opt-in failed'
-  cmp "$source/data/widget/evidence/clip.mp4" "$TMP_ROOT/full/data/widget/evidence/clip.mp4" || fail 'artifact opt-in did not copy media'
-  pass 'default text-only, byte cap, binary filtering, and artifact opt-in'
+test_notes_only() {
+  python3 - "$TMP_ROOT" "$IMPORT" <<'PY' || fail 'notes-only migration must inventory all omitted data and config files'
+import csv
+import hashlib
+import os
+from pathlib import Path
+import stat
+import subprocess
+import sys
+
+root, importer = map(Path, sys.argv[1:])
+source, target, full = (root.resolve() / name for name in ('real source', 'notes target', 'full target'))
+for home in (source, target, full):
+    home.mkdir()
+
+notes = {
+    'data/backlog.md', 'data/secondmates.json', 'data/preferences.toml',
+    'data/learnings/deep/tip.txt', 'data/learnings/deep/extensionless',
+    'data/widget/brief.md', 'data/widget/report.md', 'data/widget/context.txt',
+    'data/widget/decisions.json', 'config/backend', 'config/preferences.toml',
+}
+omitted = {
+    'data/widget/evidence/clip.mp4': (b'clip', 'media'),
+    'data/widget/evidence/screenshot.png': (b'image', 'media'),
+    'data/widget/evidence/run.log': (b'log', 'subdir'),
+    'data/widget/worktree/package.json': (b'{}', 'subdir'),
+    'data/widget/worktree/main.py': (b'pass', 'subdir'),
+    'data/widget/worktree/node_modules/x.js': (b'0', 'subdir'),
+    'data/widget/worktree/.git/config': (b'config', 'subdir'),
+    'data/widget/state.json': (b'\0binary', 'binary'),
+    'data/widget/boundary.txt': (b'a' * 1048576, 'too-large'),
+    'data/widget/oversized.md': (b'a' * 1048577, 'too-large'),
+    'data/evidence/only/result.txt': (b'evidence only', 'subdir'),
+    'config/watch.env': (b'not a real credential', 'subdir'),
+    'config/brief-addendum.d/widget.md': (b'foreign policy', 'subdir'),
+}
+for relative, content in [(p, b'note\n') for p in notes] + [(p, v[0]) for p, v in omitted.items()]:
+    path = source / relative
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_bytes(content)
+link = 'data/widget/worktree/link'
+(source / link).symlink_to(source / 'data/learnings', target_is_directory=True)
+
+
+def manifest():
+    result = {}
+    for path in (source, *source.rglob('*')):
+        st = path.lstat()
+        digest = hashlib.sha256(path.read_bytes()).hexdigest() if stat.S_ISREG(st.st_mode) else None
+        result[path.relative_to(source)] = (digest, st.st_mtime_ns, st.st_mode)
+    return result
+
+
+def run(home, *options):
+    return subprocess.check_output([sys.executable, str(importer), str(source), str(home), *options],
+                                   env=dict(os.environ, TMPDIR=str(source)), text=True)
+
+
+before = manifest()
+preview = run(target, '--dry-run')
+assert not list(target.iterdir()), 'dry-run wrote to destination'
+applied = run(target, '--apply')
+assert manifest() == before, 'import changed source sha256, mode or mtime'
+references = {'data/ARTIFACTS.md', 'data/artifacts-index.tsv', 'data/widget/ARTIFACTS.md'}
+actual = {p.relative_to(target).as_posix() for p in target.rglob('*') if p.is_file()} - references
+assert actual == notes, f'copy scope: missing={sorted(notes - actual)} unexpected={sorted(actual - notes)}'
+for relative in notes:
+    assert (source / relative).read_bytes() == (target / relative).read_bytes(), relative
+
+with (target / 'data/artifacts-index.tsv').open(newline='') as stream:
+    rows = list(csv.DictReader(stream, delimiter='\t'))
+reasons = {p: v[1] for p, v in omitted.items()} | {link: 'subdir'}
+assert len(rows) == len(reasons), rows
+assert {row['relative_path'] for row in rows} == reasons.keys(), rows
+for row in rows:
+    relative = row['relative_path']
+    path = source / relative
+    st = path.lstat()
+    assert row == {'relative_path': relative, 'absolute_source_path': str(path),
+                   'bytes': str(st.st_size), 'mtime_ns': str(st.st_mtime_ns),
+                   'reason': reasons[relative]}, row
+
+widget = [row for row in rows if row['relative_path'].startswith('data/widget/')]
+widget_bytes = sum(int(row['bytes']) for row in widget)
+summary = (target / 'data/ARTIFACTS.md').read_text()
+assert str(source / 'data/widget') in summary
+assert f'{len(widget)} files, {widget_bytes} bytes, 2 media' in summary
+assert all(row['absolute_source_path'] not in summary for row in rows)
+pointer = (target / 'data/widget/ARTIFACTS.md').read_text()
+assert str(source / 'data/widget') in pointer and 'artifacts-index.tsv' in pointer
+assert not (target / 'data/evidence').exists(), 'artifact-only task was imported'
+copy_bytes = sum((source / p).stat().st_size for p in notes)
+indexed_bytes = sum(int(row['bytes']) for row in rows)
+assert f'{len(notes)} files to copy ({copy_bytes} bytes)' in preview
+assert f'copied {len(notes)} files ({copy_bytes} bytes)' in applied
+for output in (preview, applied):
+    assert f'{len(rows)} files ({indexed_bytes} bytes)' in output
+assert '0 files to copy' in run(target, '--apply', '--text-only')
+assert manifest() == before, 'rerun changed source sha256, mode or mtime'
+
+run(full, '--apply', '--with-artifacts')
+relative = 'data/widget/evidence/clip.mp4'
+assert (full / relative).read_bytes() == (source / relative).read_bytes()
+assert not (full / 'data/artifacts-index.tsv').exists()
+assert manifest() == before, 'artifact opt-in changed source sha256, mode or mtime'
+PY
+  pass 'notes-only exact copy scope, complete artifact metadata and summaries, and unchanged source manifest'
 }
 
 test_artifact_index() {
   local source="$TMP_ROOT/index source" target="$TMP_ROOT/index target" out
   mkdir -p "$source/data/widget/evidence" "$target/data/widget"
+  printf 'Task report\n' > "$source/data/widget/report.md"
   printf 'clip' > "$source/data/widget/evidence/clip.mp4"
   printf '# Existing notes\n' > "$target/data/widget/ARTIFACTS.md"
   python3 "$IMPORT" "$source" "$target" --apply >/dev/null || fail 'index apply failed'
@@ -115,11 +202,12 @@ clip = source / relative
 with (target / 'data/artifacts-index.tsv').open(newline='') as stream:
     rows = list(csv.DictReader(stream, delimiter='\t'))
 assert rows == [{'relative_path': relative, 'absolute_source_path': str(clip),
-                 'bytes': str(clip.stat().st_size), 'mtime_ns': str(clip.stat().st_mtime_ns)}]
-assert str(clip) in (target / 'data/ARTIFACTS.md').read_text()
+                 'bytes': str(clip.stat().st_size), 'mtime_ns': str(clip.stat().st_mtime_ns),
+                 'reason': 'media'}]
+assert str(clip.parent.parent) in (target / 'data/ARTIFACTS.md').read_text()
 note = (target / 'data/widget/ARTIFACTS.md').read_text()
 assert note.startswith('# Existing notes\n')
-assert 'Artifacts (kept in old home)' in note and str(clip) in note
+assert 'Artifacts (kept in old home)' in note and str(clip.parent.parent) in note
 assert not (target / relative).exists()
 PY
   out=$(python3 "$IMPORT" "$source" "$target" --apply) || fail 'index rerun failed'
@@ -131,5 +219,5 @@ PY
 if [ "$#" -gt 0 ]; then
   fm_test_run "$@"
 else
-  fm_test_run test_import test_refusals test_text_only test_artifact_index
+  fm_test_run test_import test_refusals test_notes_only test_artifact_index
 fi
