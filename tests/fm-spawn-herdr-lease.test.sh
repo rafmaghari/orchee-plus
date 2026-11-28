@@ -16,9 +16,7 @@ set -u
 . "$(dirname "${BASH_SOURCE[0]}")/fixtures.sh"
 
 SPAWN="$ROOT/bin/fm-spawn.sh"
-TMP_ROOT=$(fm_test_tmproot fm-spawn-herdr-lease)
-mkdir -p "$TMP_ROOT"
-TMP_ROOT=$(cd "$TMP_ROOT" && pwd)
+TMP_ROOT=$(fm_test_tmproot fm-spawn-herdr-lease) || exit 1
 
 # make_lease_case <name>: a home, a project, and the leased task copy.
 # The fake herdr models the two cwd fields: `cd` sent to the pane moves the
