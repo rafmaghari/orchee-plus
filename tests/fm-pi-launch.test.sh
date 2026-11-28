@@ -23,6 +23,8 @@ fake=$(fm_test_make_spawn_fakebin "$fixture/fake")
 mv "$fake/tmux" "$fake/tmux-stub"
 export PANE_SCRIPT="$fixture/pane.sh" PANE_LOG="$fixture/pane.log"
 export PANE_RECORD="$fixture/invocations" PANE_MODE="${1:-health}"
+# This pane executes the real startup wrapper; the recording-only tmux stub
+# must not synthesize a receipt for a process it did not launch.
 export PANE_PATH="$fake:$PATH" FM_FAKE_PI_RECEIPT=0
 cat > "$fake/tmux" <<'SH'
 #!/usr/bin/env bash
@@ -34,7 +36,10 @@ if [ "$1" = send-keys ]; then
       ". '"*) printf '%s\n' "$value" | tee -a "$PANE_SCRIPT" > "$PANE_SCRIPT.source" ;;
       Enter)
         if [ "$#" -eq 4 ] && [ -f "$PANE_SCRIPT.source" ]; then
-          PATH="$PANE_PATH" /bin/bash "$PANE_SCRIPT" > "$PANE_LOG" 2>&1 &
+          if [ ! -e "$PANE_SCRIPT.started" ]; then
+            : > "$PANE_SCRIPT.started"
+            PATH="$PANE_PATH" /bin/bash "$PANE_SCRIPT" > "$PANE_LOG" 2>&1 &
+          fi
         fi
         ;;
     esac
@@ -52,7 +57,13 @@ case "$1" in
     exit $? ;;
 esac
 printf 'launch:%s:%s\n' "$PATH" "$GOTMPDIR" >> "$PANE_RECORD"
-if [ "$PANE_MODE" = temp ]; then exec sleep 3; fi
+if [ "$PANE_MODE" = temp ]; then
+  # Stay alive through the assertion, not for a guessed startup interval.
+  for ((poll=0; poll<300; poll++)); do
+    [ ! -e "$PANE_RECORD.release" ] || break
+    sleep 0.1
+  done
+fi
 exit 0
 SH
 # Reject the old fixed path before it can create anything outside the fixture.
@@ -66,6 +77,7 @@ SH
 chmod +x "$fake/tmux" "$fake/pi" "$fake/mkdir"
 rc=0
 out=$(fm_test_run_spawn "$home" "$copy" "$fake" "$id" "$project" --backend tmux --scout) || rc=$?
+: > "$PANE_RECORD.release"
 if [ -f "$PANE_RECORD.escaped" ]; then
   fail 'spawn tried to create a fixed /tmp task or launch directory'
 fi
