@@ -28,14 +28,16 @@ Streaming text and the genuine reply that ends a response remain visible.
 
 ## Pi
 
-### Working boat
+### Working animation
 
-While Calm is active and an agent run is under way, Calm hides Pi's built-in `Working...` row and shows a small two-row animated boat in its place.
-No separate Calm status row is added.
-The boat claims the same Pi working-row widget slot as the standalone Pi Calm extension, so a session that loads both Calms shows one boat rather than two, and turning Firstmate Calm off does not clear the standalone boat.
+While Calm is active and an agent run is under way, Calm replaces Pi's built-in `Working...` row with a small animation.
+No separate Calm status row is added, and the animation disappears when the run settles, aborts, or fails.
+Calm uses the same working-row widget slot as the standalone Pi Calm extension, so a session that loads both Calms shows one animation rather than two, and turning Firstmate Calm off does not clear the standalone boat.
 While Calm is off, Pi's stock working row is left exactly as Pi renders it.
 
-The boat looks like this:
+### Working boat
+
+The default style is the yellow sailboat:
 
 - The water fills the usable width with low one-cell Unicode bars, all in standard ANSI blue, so the swell shows through bar height alone.
 - The asymmetric three-cell `◿│◣` sail is centered over the five-cell `╲▁▁▁╱` hull.
@@ -51,7 +53,6 @@ The long smooth wave advances one quarter-cell every 220ms, so the surface stays
 Deterministically varied half-waves stay between nine and thirteen cells.
 The boat remains phase-locked inside a broad zero-height trough through movement and edge reversals.
 Every resize reflows the sprite without wrapping.
-The boat disappears when the run settles, aborts, or fails.
 
 ### Boat position between working periods
 
@@ -59,6 +60,13 @@ Within one Pi session and Calm extension lifetime, the next working period resum
 Hidden elapsed time does not advance the animation.
 A resize while hidden clamps the frozen boat to the new width without changing its valid travel direction.
 A fresh Pi session or new Calm extension lifetime starts at the normal initial position.
+
+### Working lighthouse
+
+Choose the lighthouse instead of the boat with [Pi's Calm working style setting](configuration.md#pi-calm-working-style-configcalm-style).
+A white lighthouse stands in place over the same blue swell while its yellow beam slowly sweeps left and right.
+It fits in the same two rows and reduces to a single beacon set into the water at very narrow widths.
+Resizing keeps the sweep in phase, and the next working period using the lighthouse resumes from the last visible frame in that session.
 
 ### What Calm hides on Pi
 
@@ -160,9 +168,13 @@ How Calm handles that shared slot depends on whether Calm was already on when th
 - `.claude/mods/firstmate-calm/lib/fm-calm-preservation.ts` owns the shared substantive mid-turn text rule, which Pi imports through its tracked symlink.
 - `.pi/extensions/lib/fm-calm-operational-user-layout.ts` owns the zero-height operational-user row adapter.
 - `.pi/extensions/lib/fm-calm-pending-operational-layout.ts` owns the queued-row adapter and its session capability check.
-- `.pi/extensions/lib/fm-calm-working-ship.ts` owns Pi's animated working presentation over the sprite geometry both harnesses share in `.claude/mods/firstmate-calm/lib/fm-calm-working-ship-sprite.ts`.
+- `.pi/extensions/lib/fm-calm-working-ship.ts` owns the shared Pi widget, ANSI rendering, and the boat adapter to the sprite both harnesses share in `.claude/mods/firstmate-calm/lib/fm-calm-working-ship-sprite.ts`.
+- `.pi/extensions/lib/fm-calm-working-lighthouse.ts` owns the Pi-only lighthouse frames.
 
 ### Pi regression entry points
+
+The Calm extension regression covers the saved style, default and invalid values, lighthouse motion and narrow rendering, resize, and freeze/resume.
+It also exercises the style command and widget in a real Pi terminal with a local provider fixture.
 
 ```sh
 tests/fm-calm-pi-extension.test.sh

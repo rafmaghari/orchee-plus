@@ -6,6 +6,21 @@ This record contains reusable version-scoped evidence for active runtime guarant
 The backend guides own current setup, safety boundaries, and limitations.
 Exact task chronology, branch names, temporary homes, local paths, process ids, thread ids, and delivery transcripts remain in private reports or PR evidence.
 
+## Pi Calm working style
+
+Verified on 2026-11-29 with Pi 1.3.0 on macOS arm64 in the regular TUI, using a private tmux socket and an offline provider fixture:
+
+```sh
+bin/fm-test-run.sh tests/fm-calm-pi-extension.test.sh
+```
+
+```text
+ok - Pi 1.3.0 /calm status reports lighthouse and its working widget reflows from 80 to 40 columns and clears on Escape
+```
+
+The same regression pins the renderer and animation lifecycle without a live session.
+[Calm mode](../calm.md#pi-regression-entry-points) owns the Pi presentation contract and regression entry points.
+
 ## Polytoken worker lifecycle
 
 Verified on 2026-10-14 with Polytoken 0.9.0 on macOS arm64 using the tmux worker path.
