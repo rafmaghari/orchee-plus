@@ -4,8 +4,8 @@
 // renderers, renderShell: "self", session_start replacement reasons, agent_start and
 // agent_settled, ExtensionUIContext.setToolsExpanded(), setWorkingVisible(), setWidget()
 // with a disposable component factory, and setHiddenThinkingLabel().
-// ./lib/fm-calm-working-ship.ts owns the animated working presentation this file
-// installs. The focused tests pin those assumptions but never reject a
+// The working animation libraries own the frames and shared widget this file installs.
+// The focused tests pin those assumptions but never reject a
 // newer Pi solely for its version. The collapsed-thinking, operational-user, and
 // queued-operational presentation adapters probe the exact API they patch and degrade
 // independently with a diagnostic (see installCalmPresentationAdapter below) if a future
@@ -53,10 +53,11 @@ import {
   installCalmPendingOperationalLayout,
   refreshCalmPendingOperationalRows,
 } from "./lib/fm-calm-pending-operational-layout.ts";
+import { createCalmWorkingLighthouseAnimation } from "./lib/fm-calm-working-lighthouse.ts";
 import {
   CALM_WORKING_SHIP_WIDGET_KEY,
   createCalmWorkingShipAnimation,
-  createCalmWorkingShipWidget,
+  createCalmWorkingWidget,
 } from "./lib/fm-calm-working-ship.ts";
 import {
   calmPresentationHides,
@@ -86,6 +87,13 @@ type RenderTheme<TParams extends TSchema, TDetails, TState> = Parameters<
 type RenderResult<TParams extends TSchema, TDetails, TState> = Parameters<
   NonNullable<ToolDefinition<TParams, TDetails, TState>["renderResult"]>
 >[0];
+
+type WorkingStyle = "boat" | "lighthouse";
+const DEFAULT_WORKING_STYLE: WorkingStyle = "boat";
+
+function parseWorkingStyle(value: string): WorkingStyle | undefined {
+  return value === "boat" || value === "lighthouse" ? value : undefined;
+}
 
 type StandardShellState = {
   shell?: Box;
@@ -131,15 +139,16 @@ export default function (pi: ExtensionAPI) {
   let exportRendering = false;
   let removeTerminalInputHandler: (() => void) | undefined;
   // One logical agent run, tracked from agent_start through agent_settled rather than
-  // from turns or tool calls, so the boat never flickers between tool calls, automatic
-  // continuations, retries, or compaction that stay inside the same run.
+  // from turns or tool calls, so retries and continuations keep the same animation.
   let agentRunActive = false;
-  let workingShipShown = false;
-  let workingShipWidgetDisposed = false;
-  // One animation instance per extension lifetime. Hiding the working widget freezes
-  // this state; the next working period resumes it. session_start resets it so a fresh
-  // Pi session starts at the normal initial position. Never module-global.
-  const workingShipAnimation = createCalmWorkingShipAnimation();
+  let runStyle = DEFAULT_WORKING_STYLE;
+  let workingWidgetShown = false;
+  let workingWidgetDisposed = false;
+  // Each style resumes its own last rendered frame when reused in this session.
+  const animations = {
+    boat: createCalmWorkingShipAnimation(),
+    lighthouse: createCalmWorkingLighthouseAnimation(),
+  };
 
   // Single owner of Calm's working-row presentation choice. The widget is only created
   // or removed on a real transition, so repeated starts cannot duplicate its timer.
@@ -149,26 +158,27 @@ export default function (pi: ExtensionAPI) {
     ui: ExtensionUIContext,
     forceStockVisibility = false,
   ): void => {
-    const showShip = agentRunActive && calmPresentationIsActive();
-    if (showShip !== workingShipShown) {
-      workingShipShown = showShip;
-      if (showShip) {
+    const showWidget = agentRunActive && calmPresentationIsActive();
+    if (showWidget !== workingWidgetShown) {
+      workingWidgetShown = showWidget;
+      if (showWidget) {
+        const animation = animations[runStyle];
         ui.setWidget(CALM_WORKING_SHIP_WIDGET_KEY, (tui) => {
-          workingShipWidgetDisposed = false;
-          const widget = createCalmWorkingShipWidget(tui, workingShipAnimation);
+          workingWidgetDisposed = false;
+          const widget = createCalmWorkingWidget(tui, animation);
           const dispose = widget.dispose;
           widget.dispose = () => {
-            workingShipWidgetDisposed = true;
+            workingWidgetDisposed = true;
             dispose();
           };
           return widget;
         });
         ui.setWorkingVisible(false);
-      } else if (!workingShipWidgetDisposed) {
+      } else if (!workingWidgetDisposed) {
         ui.setWidget(CALM_WORKING_SHIP_WIDGET_KEY, undefined);
         ui.setWorkingVisible(true);
       }
-    } else if (forceStockVisibility && !showShip && !workingShipWidgetDisposed) {
+    } else if (forceStockVisibility && !showWidget && !workingWidgetDisposed) {
       ui.setWorkingVisible(true);
     }
   };
@@ -176,6 +186,23 @@ export default function (pi: ExtensionAPI) {
   const fmHome = process.env.FM_HOME || process.env.FM_ROOT_OVERRIDE || root;
   const configDirectory = process.env.FM_CONFIG_OVERRIDE || resolve(fmHome, "config");
   const calmPreferencePath = resolve(configDirectory, "calm");
+  const workingStylePath = resolve(configDirectory, "calm-style");
+  let reportedInvalidStyle = false;
+  const loadWorkingStyle = (ui: ExtensionUIContext): WorkingStyle => {
+    let stored: string;
+    try {
+      stored = readFileSync(workingStylePath, "utf8").trim();
+    } catch {
+      reportedInvalidStyle = false;
+      return DEFAULT_WORKING_STYLE;
+    }
+    const style = parseWorkingStyle(stored);
+    if (!style && !reportedInvalidStyle) {
+      ui.notify(`Invalid config/calm-style; using ${DEFAULT_WORKING_STYLE}.`, "warning");
+    }
+    reportedInvalidStyle = style === undefined;
+    return style ?? DEFAULT_WORKING_STYLE;
+  };
   // "max" is the legacy value written by the removed third presentation level, whose
   // behavior is now ordinary Calm; a home upgraded from it restores as on rather than
   // dropping to off. docs/configuration.md owns the persisted value schema.
@@ -188,16 +215,16 @@ export default function (pi: ExtensionAPI) {
     }
     return stored === "on" || stored === "max";
   };
-  const persistCalmPreference = (active: boolean): void => {
-    mkdirSync(dirname(calmPreferencePath), { recursive: true });
-    const temporaryPath = `${calmPreferencePath}.${process.pid}.${randomUUID()}.tmp`;
+  const persistPreference = (path: string, value: string): void => {
+    mkdirSync(dirname(path), { recursive: true });
+    const temporaryPath = `${path}.${process.pid}.${randomUUID()}.tmp`;
     try {
-      writeFileSync(temporaryPath, active ? "on\n" : "off\n", {
+      writeFileSync(temporaryPath, `${value}\n`, {
         encoding: "utf8",
         flag: "wx",
         mode: 0o600,
       });
-      renameSync(temporaryPath, calmPreferencePath);
+      renameSync(temporaryPath, path);
     } finally {
       rmSync(temporaryPath, { force: true });
     }
@@ -433,9 +460,9 @@ export default function (pi: ExtensionAPI) {
     setCalmStockExportRendering(false);
     publishPresentationState();
     agentRunActive = false;
-    workingShipShown = false;
-    // A genuine new session lifetime starts the boat at the normal initial position.
-    workingShipAnimation.reset();
+    workingWidgetShown = false;
+    for (const animation of Object.values(animations)) animation.reset();
+    loadWorkingStyle(ctx.ui);
     applyWorkingPresentation(ctx.ui, true);
     ctx.ui.setHiddenThinkingLabel(calmPresentationIsActive() ? "" : undefined);
     ctx.ui.setStatus("firstmate-calm", undefined);
@@ -476,6 +503,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("agent_start", (_event, ctx) => {
+    if (!agentRunActive) runStyle = loadWorkingStyle(ctx.ui);
     agentRunActive = true;
     applyWorkingPresentation(ctx.ui);
   });
@@ -492,10 +520,32 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.registerCommand("calm", {
-    description: "Toggle Firstmate's supported conversation-only transcript presentation.",
-    handler: async (_args, ctx) => {
+    description: "Toggle Calm, show status, or set the working style (boat or lighthouse).",
+    handler: async (args, ctx) => {
+      const [command, ...values] = args.trim().split(/\s+/);
+      if ((command === "status" || command === "style") && values.length === 0) {
+        const style = loadWorkingStyle(ctx.ui);
+        ctx.ui.notify(`Calm: ${calmPresentationIsActive() ? "on" : "off"} · style: ${style}`, "info");
+        return;
+      }
+      if (command === "style" && values.length === 1) {
+        const style = parseWorkingStyle(values[0]);
+        const saved = style ?? DEFAULT_WORKING_STYLE;
+        persistPreference(workingStylePath, saved);
+        reportedInvalidStyle = false;
+        ctx.ui.notify(
+          style ? `Calm style: ${saved} (next run)` : `Unknown Calm style; using ${saved} on the next run.`,
+          style ? "info" : "warning",
+        );
+        return;
+      }
+      if (command === "style" || command === "status") {
+        ctx.ui.notify("Usage: /calm [status | style boat | style lighthouse]", "warning");
+        return;
+      }
+      // Any other argument, including the retired "max", keeps the old toggle behavior.
       const active = !calmPresentationIsActive();
-      persistCalmPreference(active);
+      persistPreference(calmPreferencePath, active ? "on" : "off");
       setCalmPresentation(active);
       if (active) activateBuiltInsIfNeeded(ctx.ui);
       publishPresentationState();

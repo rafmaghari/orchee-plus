@@ -1,13 +1,9 @@
-// Firstmate's Calm-only animated working presentation for Pi.
+// Pi Calm working widget, ANSI palette, and boat adapter.
 //
-// Calm replaces Pi's stock working row with a tiny SSHHIP-derived boat while one
-// logical agent run is active. The sprite geometry, bounce track, two animation
-// cadences, palette classes, and freeze/resume state are owned by the harness-neutral
-// ./fm-calm-working-ship-sprite.ts (a tracked symlink into the Claude Code Calm mod,
-// which both harnesses share); this module owns only Pi's rendering of those frames
-// as standard ANSI escapes and the temporary TUI widget. `.pi/extensions/fm-calm.ts`
-// owns when the presentation is installed and removed, and stays the sole caller of
-// setWorkingVisible(). docs/calm.md owns the captain-facing contract.
+// The harness-neutral boat sprite is a symlink into the Claude Code Calm mod.
+// The Pi-only lighthouse shares its swell and uses this same widget lifecycle.
+// `.pi/extensions/fm-calm.ts` owns when the presentation is installed and removed,
+// and docs/calm.md owns the user-facing contract.
 //
 // Continuity: one extension-owned animation instance survives hide/show within the same
 // Pi process and Calm extension lifetime. Disposing the widget freezes column,
@@ -37,9 +33,12 @@ export { CALM_WORKING_SHIP_TICK_MS, CALM_WORKING_SHIP_TICKS_PER_MOVE };
 // Standard ANSI foreground codes only: no theme lookup, bright variant, or 256/RGB.
 // Water is a single blue so the swell reads through glyph height alone; the boat is a
 // single yellow so its sail halves, mast, and hull never split into mismatched colors.
-const ANSI_FOREGROUND: Record<Exclude<CalmWorkingShipColor, "plain">, string> = {
+const ANSI_YELLOW = "\u001b[33m";
+const ANSI_FOREGROUND: Record<Exclude<CalmWorkingShipColor, "plain"> | "light" | "tower", string> = {
   water: "\u001b[34m",
-  boat: "\u001b[33m",
+  boat: ANSI_YELLOW,
+  light: ANSI_YELLOW,
+  tower: "\u001b[37m",
 };
 // Restores the default foreground so color never bleeds into padding or later frames.
 const RESET = "\u001b[39m";
@@ -47,19 +46,23 @@ const RESET = "\u001b[39m";
 // The working-row widget slot is deliberately shared with the standalone Pi Calm
 // extension, which installs its boat under the same "calm-working-ship" key. Pi
 // replaces widgets under one key, so a session that loads both Calms renders a
-// single boat and a session loading either alone is unchanged. Rename the slot
-// in both implementations together, or dual-install sessions duplicate the boat.
+// single animation. Rename the slot in both implementations together, or dual-install
+// sessions duplicate the working row.
 export const CALM_WORKING_SHIP_WIDGET_KEY = "calm-working-ship";
 
-export type CalmWorkingShipAnimation = Omit<CalmWorkingShipSprite, "frame"> & {
-  /** Render one frame that exactly fits `width`, clamping the track to it first. */
+export type CalmWorkingAnimation = Pick<CalmWorkingShipSprite, "tick" | "restoreLastRendered" | "reset"> & {
+  /** Render one frame within the available terminal width. */
   render(width: number): string[];
 };
 
-/** One run painted as its standard ANSI escape, closed with a default-foreground reset. */
-function paintRun(run: CalmWorkingShipRun): string {
-  if (run.color === "plain") return run.text;
-  return `${ANSI_FOREGROUND[run.color]}${run.text}${RESET}`;
+type CalmWorkingShipAnimation = Omit<CalmWorkingShipSprite, "frame"> & CalmWorkingAnimation;
+type CalmWorkingRun = CalmWorkingShipRun | { readonly color: "light" | "tower"; readonly text: string };
+
+/** Paint standard ANSI colors with a foreground reset after each colored run. */
+export function paintCalmWorkingFrame(rows: readonly (readonly CalmWorkingRun[])[]): string[] {
+  return rows.map((row) => row.map(({ color, text }) =>
+    !text || color === "plain" ? text : `${ANSI_FOREGROUND[color]}${text}${RESET}`,
+  ).join(""));
 }
 
 export function createCalmWorkingShipAnimation(): CalmWorkingShipAnimation {
@@ -73,7 +76,7 @@ export function createCalmWorkingShipAnimation(): CalmWorkingShipAnimation {
     clampToWidth: sprite.clampToWidth,
     tick: sprite.tick,
     render(width: number): string[] {
-      return sprite.frame(width).map((row) => row.map(paintRun).join(""));
+      return paintCalmWorkingFrame(sprite.frame(width));
     },
   };
 }
@@ -86,9 +89,9 @@ export function createCalmWorkingShipAnimation(): CalmWorkingShipAnimation {
  * animation in place; the next widget bound to the same animation resumes without
  * applying hidden wall time.
  */
-export function createCalmWorkingShipWidget(
+export function createCalmWorkingWidget(
   tui: TUI,
-  animation: CalmWorkingShipAnimation = createCalmWorkingShipAnimation(),
+  animation: CalmWorkingAnimation,
 ): Component & { dispose(): void } {
   let disposed = false;
   const timer = setInterval(() => {

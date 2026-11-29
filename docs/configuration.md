@@ -11,7 +11,7 @@ Start with the directory layout, then use the setting reference for the behavior
 | Task windows and worker tools | [Runtime backend](#runtime-backend-configbackend--fm_backend) and [harness support](#harness-support) |
 | Worker permissions, accounts, or environment | [Codex approval review](#codex-automatic-approval-review), [Claude permission mode](#claude-permission-mode-configclaude-permission-mode), [Codex permission mode](#codex-permission-mode-configcodex-permission-mode), [persistent managed-policy failover](#persistent-managed-policy-failover), [worker account pin](#worker-account-pin-configclaude-account-configpi-account), [several Claude accounts](#several-claude-accounts-configclaude-accounts), [several Codex accounts](#several-codex-accounts-configcodex-accounts), [worker tool exclusions](#worker-tool-exclusions-configcrew-exclude-tools), [worker launch environment](#worker-launch-environment-configlaunch-env-allowlist), and its [Orca environment source](#orca-environment-source-configlaunch-env-tmux-session) |
 | Backlog, preferences, and memory | [Backlog backend](#backlog-backend-taskstoml--configbacklog-backend), [captain preferences](#captain-preferences-datacaptainmd--datacaptain-sharedmd), [external memory tiers](#external-memory-tiers-memory-layering-section), [record export](#record-export-configrecord-export-root), [startup memory budget](#startup-memory-budget-configstartup-memory-budget), and [stow guard](#stow-guard-configstow-guard) |
-| Supervision and presentation | [Pi supervision branch](#pi-supervision-branch), [supervision host](#supervision-host-configsupervision-host), [Codex native Stop park](#codex-native-stop-park-configcodex-stop-park), [warm-cache compaction](#warm-cache-compaction-configwarm-compact), and [Calm preference](#calm-preference-configcalm) |
+| Supervision and presentation | [Pi supervision branch](#pi-supervision-branch), [supervision host](#supervision-host-configsupervision-host), [Codex native Stop park](#codex-native-stop-park-configcodex-stop-park), [warm-cache compaction](#warm-cache-compaction-configwarm-compact), [Calm preference](#calm-preference-configcalm), and [Pi Calm working style](#pi-calm-working-style-configcalm-style) |
 | Persistent secondmates | [Secondmate routes](#secondmate-routes-datasecondmatesmd) |
 | Review bots on owned GitHub pull requests | [Contribution review bots](#contribution-review-bots-configcontribution-review-bots) |
 | Stopping idle workers while a PR awaits review, and cleanup on merge | [Park on review](#park-on-review) |
@@ -176,7 +176,7 @@ A home upgraded from `max` keeps Calm on rather than dropping to off.
 
 ### Saving and reloading the preference
 
-Each `/calm` command saves the new choice before changing live presentation.
+Toggling Calm saves the new choice before changing live presentation.
 A failed write leaves the current choice unchanged and is not reported as a saved preference.
 Pi replaces the file atomically; the Claude Code mod uses the plugin API's plain file write.
 The Pi extension reloads this preference on every Pi `session_start`, including startup, new, resume, fork, and reload reasons.
@@ -184,6 +184,21 @@ The Pi extension reloads this preference on every Pi `session_start`, including 
 The Claude Code mod reloads it on every `session.start`, including same-process session replacement.
 It also loads the preference lazily before any row that can draw ahead of that event, including during `claude --continue` restoration.
 This preference is local to each Firstmate home and is not part of secondmate inherited configuration.
+
+## Pi Calm working style (config/calm-style)
+
+Pi keeps its working animation style in the local, gitignored `config/calm-style` file, in the same directory as the [Calm toggle](#calm-preference-configcalm).
+Set it with `/calm style boat` or `/calm style lighthouse`.
+Use `/calm status` to show whether Calm is on and which style is selected.
+A bare `/calm` still toggles Calm on or off; selecting a style does not toggle it.
+
+An absent or unreadable file defaults to `boat`; an unrecognized file value also falls back to `boat` and shows a warning.
+An unrecognized style passed to the command warns and saves `boat`.
+Pi writes the selected value with a trailing newline and atomically replaces the file with mode `0600`.
+
+Pi picks up the selection on the next working period, without switching an animation already in progress or requiring a restart.
+Claude Code does not read this setting.
+See [Working lighthouse](calm.md#working-lighthouse) for what the alternative looks like.
 
 ## Pi bash timeout cap
 

@@ -14,6 +14,7 @@ PENDING_OPERATIONAL_LAYOUT="$ROOT/.pi/extensions/lib/fm-calm-pending-operational
 VISIBILITY="$ROOT/.pi/extensions/lib/fm-calm-visibility.ts"
 WORKING_SHIP="$ROOT/.pi/extensions/lib/fm-calm-working-ship.ts"
 WORKING_SHIP_SPRITE="$ROOT/.pi/extensions/lib/fm-calm-working-ship-sprite.ts"
+WORKING_LIGHTHOUSE="$ROOT/.pi/extensions/lib/fm-calm-working-lighthouse.ts"
 WATCH_EXT="$ROOT/.pi/extensions/fm-primary-pi-watch.ts"
 OPERATIONAL_INPUT="$ROOT/bin/fm-operational-input.sh"
 PI_OPERATIONAL_INPUT="$ROOT/.pi/extensions/lib/fm-operational-input.ts"
@@ -206,6 +207,7 @@ test_home_resolution() {
   cp "$VISIBILITY" "$fixture/project/.pi/extensions/lib/fm-calm-visibility.ts"
   cp "$WORKING_SHIP" "$fixture/project/.pi/extensions/lib/fm-calm-working-ship.ts"
   cp "$WORKING_SHIP_SPRITE" "$fixture/project/.pi/extensions/lib/fm-calm-working-ship-sprite.ts"
+  cp "$WORKING_LIGHTHOUSE" "$fixture/project/.pi/extensions/lib/fm-calm-working-lighthouse.ts"
   cp "$PI_OPERATIONAL_INPUT" "$fixture/project/.pi/extensions/lib/fm-operational-input.ts"
   ln -s "$PI_PACKAGE_DIR" "$fixture/project/node_modules/@earendil-works/pi-coding-agent"
   ln -s "$PI_PACKAGE_DIR/node_modules/@earendil-works/pi-tui" "$fixture/project/node_modules/@earendil-works/pi-tui"
@@ -331,6 +333,7 @@ test_pi_compat_degraded_adapter() {
   cp "$VISIBILITY" "$fixture/project/.pi/extensions/lib/fm-calm-visibility.ts"
   cp "$WORKING_SHIP" "$fixture/project/.pi/extensions/lib/fm-calm-working-ship.ts"
   cp "$WORKING_SHIP_SPRITE" "$fixture/project/.pi/extensions/lib/fm-calm-working-ship-sprite.ts"
+  cp "$WORKING_LIGHTHOUSE" "$fixture/project/.pi/extensions/lib/fm-calm-working-lighthouse.ts"
   cp "$PI_OPERATIONAL_INPUT" "$fixture/project/.pi/extensions/lib/fm-operational-input.ts"
   ln -s "$PI_PACKAGE_DIR" "$fixture/project/node_modules/@earendil-works/pi-coding-agent"
   ln -s "$PI_PACKAGE_DIR/node_modules/@earendil-works/pi-tui" "$fixture/project/node_modules/@earendil-works/pi-tui"
@@ -433,6 +436,7 @@ test_pi_compat_missing_adapter_exports() {
   cp "$VISIBILITY" "$fixture/project/.pi/extensions/lib/fm-calm-visibility.ts"
   cp "$WORKING_SHIP" "$fixture/project/.pi/extensions/lib/fm-calm-working-ship.ts"
   cp "$WORKING_SHIP_SPRITE" "$fixture/project/.pi/extensions/lib/fm-calm-working-ship-sprite.ts"
+  cp "$WORKING_LIGHTHOUSE" "$fixture/project/.pi/extensions/lib/fm-calm-working-lighthouse.ts"
   cp "$PI_OPERATIONAL_INPUT" "$fixture/project/.pi/extensions/lib/fm-operational-input.ts"
   printf '%s\n' '{"type":"module"}' >"$fixture/project/package.json"
   printf '%s\n' \
@@ -814,6 +818,7 @@ test_builtin_gate_load_time() {
   cp "$VISIBILITY" "$fixture/project/.pi/extensions/lib/fm-calm-visibility.ts"
   cp "$WORKING_SHIP" "$fixture/project/.pi/extensions/lib/fm-calm-working-ship.ts"
   cp "$WORKING_SHIP_SPRITE" "$fixture/project/.pi/extensions/lib/fm-calm-working-ship-sprite.ts"
+  cp "$WORKING_LIGHTHOUSE" "$fixture/project/.pi/extensions/lib/fm-calm-working-lighthouse.ts"
   cp "$PI_OPERATIONAL_INPUT" "$fixture/project/.pi/extensions/lib/fm-operational-input.ts"
   ln -s "$PI_PACKAGE_DIR" "$fixture/project/node_modules/@earendil-works/pi-coding-agent"
   ln -s "$PI_PACKAGE_DIR/node_modules/@earendil-works/pi-tui" "$fixture/project/node_modules/@earendil-works/pi-tui"
@@ -903,6 +908,7 @@ test_calm_activation_collision_and_regression_bound() {
   cp "$VISIBILITY" "$fixture/project/.pi/extensions/lib/fm-calm-visibility.ts"
   cp "$WORKING_SHIP" "$fixture/project/.pi/extensions/lib/fm-calm-working-ship.ts"
   cp "$WORKING_SHIP_SPRITE" "$fixture/project/.pi/extensions/lib/fm-calm-working-ship-sprite.ts"
+  cp "$WORKING_LIGHTHOUSE" "$fixture/project/.pi/extensions/lib/fm-calm-working-lighthouse.ts"
   cp "$PI_OPERATIONAL_INPUT" "$fixture/project/.pi/extensions/lib/fm-operational-input.ts"
   ln -s "$PI_PACKAGE_DIR" "$fixture/project/node_modules/@earendil-works/pi-coding-agent"
   ln -s "$PI_PACKAGE_DIR/node_modules/@earendil-works/pi-tui" "$fixture/project/node_modules/@earendil-works/pi-tui"
@@ -1120,6 +1126,7 @@ test_rendering_and_session_lifecycle() {
   cp "$VISIBILITY" "$fixture/lib/fm-calm-visibility.ts"
   cp "$WORKING_SHIP" "$fixture/lib/fm-calm-working-ship.ts"
   cp "$WORKING_SHIP_SPRITE" "$fixture/lib/fm-calm-working-ship-sprite.ts"
+  cp "$WORKING_LIGHTHOUSE" "$fixture/lib/fm-calm-working-lighthouse.ts"
   cp "$ROOT/.pi/extensions/lib/fm-operational-input.ts" "$fixture/lib/fm-operational-input.ts"
   cp "$ROOT/.pi/extensions/lib/fm-branch-dispatch.ts" "$fixture/lib/fm-branch-dispatch.ts"
   cp "$ROOT/.pi/extensions/lib/fm-native-contract.ts" "$fixture/lib/fm-native-contract.ts"
@@ -1256,11 +1263,8 @@ if (!calmCommand || !handlers.has("session_start")) {
 if (handlers.has("input")) {
   throw new Error("Calm registered a semantic input interceptor");
 }
-if (
-  calmCommand.description !==
-  "Toggle Firstmate's supported conversation-only transcript presentation."
-) {
-  throw new Error(`unexpected calm command description: ${calmCommand.description}`);
+if (!/\bstatus\b/.test(calmCommand.description) || !/\blighthouse\b/.test(calmCommand.description)) {
+  throw new Error("Calm help does not mention status or the lighthouse choice");
 }
 
 for (const itemClass of visibility.CALM_TRANSCRIPT_CLASSES) {
@@ -1845,6 +1849,7 @@ test_calm_mid_turn_working_notes() {
   cp "$VISIBILITY" "$fixture/lib/fm-calm-visibility.ts"
   cp "$WORKING_SHIP" "$fixture/lib/fm-calm-working-ship.ts"
   cp "$WORKING_SHIP_SPRITE" "$fixture/lib/fm-calm-working-ship-sprite.ts"
+  cp "$WORKING_LIGHTHOUSE" "$fixture/lib/fm-calm-working-lighthouse.ts"
   cp "$PI_OPERATIONAL_INPUT" "$fixture/lib/fm-operational-input.ts"
   ln -s "$PI_PACKAGE_DIR" "$fixture/node_modules/@earendil-works/pi-coding-agent"
   ln -s "$PI_PACKAGE_DIR/node_modules/@earendil-works/pi-tui" "$fixture/node_modules/@earendil-works/pi-tui"
@@ -2064,8 +2069,8 @@ if (JSON.stringify(messages) !== messagesBefore) {
   throw new Error("Calm on mutated the assistant messages instead of a presentation copy");
 }
 
-// The removed third level: /calm parses no argument, so every invocation is the plain
-// on/off toggle and no third literal is ever persisted.
+// The removed third level still falls through to the on/off toggle; only the
+// status and style subcommands are now interpreted.
 await calm.calmCommand.handler("max", context);
 if (readFileSync(calmPreferencePath, "utf8") !== "off\n") {
   throw new Error("/calm max was still read as a level instead of the plain toggle");
@@ -2126,7 +2131,7 @@ JS
   out=$(cat "$output_file")
   [ "$status" -eq 0 ] || fail "Pi calm mid-turn contract failed: $out"
   [ -z "$out" ] || fail "Pi calm mid-turn test printed output: $out"
-  pass "Pi calm on collapses mid-turn assistant working notes to zero height while Calm off keeps them, leaves streaming, truncated-final, and genuine final replies untouched, never mutates the messages, ignores every /calm argument, and restores a legacy persisted max as ordinary Calm on"
+  pass "Pi calm on collapses mid-turn assistant working notes to zero height while Calm off keeps them, leaves streaming, truncated-final, and genuine final replies untouched, never mutates the messages, keeps legacy toggle arguments working, and restores a persisted max as ordinary Calm on"
 }
 
 test_operational_followup_turn_e2e() {
@@ -2152,6 +2157,7 @@ test_operational_followup_turn_e2e() {
   cp "$VISIBILITY" "$project/.pi/extensions/lib/fm-calm-visibility.ts"
   cp "$WORKING_SHIP" "$project/.pi/extensions/lib/fm-calm-working-ship.ts"
   cp "$WORKING_SHIP_SPRITE" "$project/.pi/extensions/lib/fm-calm-working-ship-sprite.ts"
+  cp "$WORKING_LIGHTHOUSE" "$project/.pi/extensions/lib/fm-calm-working-lighthouse.ts"
   cp "$PI_OPERATIONAL_INPUT" "$project/.pi/extensions/lib/fm-operational-input.ts"
   printf '%s\n' '{"followUpMode":"all"}' >"$config/settings.json"
 
@@ -2521,6 +2527,7 @@ test_queued_operational_escape_e2e() {
   cp "$VISIBILITY" "$project/.pi/extensions/lib/fm-calm-visibility.ts"
   cp "$WORKING_SHIP" "$project/.pi/extensions/lib/fm-calm-working-ship.ts"
   cp "$WORKING_SHIP_SPRITE" "$project/.pi/extensions/lib/fm-calm-working-ship-sprite.ts"
+  cp "$WORKING_LIGHTHOUSE" "$project/.pi/extensions/lib/fm-calm-working-lighthouse.ts"
   cp "$PI_OPERATIONAL_INPUT" "$project/.pi/extensions/lib/fm-operational-input.ts"
   printf '%s\n' '{"followUpMode":"all"}' >"$config/settings.json"
 
@@ -2738,6 +2745,7 @@ test_hidden_block_geometry_e2e() {
   cp "$VISIBILITY" "$project/.pi/extensions/lib/fm-calm-visibility.ts"
   cp "$WORKING_SHIP" "$project/.pi/extensions/lib/fm-calm-working-ship.ts"
   cp "$WORKING_SHIP_SPRITE" "$project/.pi/extensions/lib/fm-calm-working-ship-sprite.ts"
+  cp "$WORKING_LIGHTHOUSE" "$project/.pi/extensions/lib/fm-calm-working-lighthouse.ts"
   cp "$PI_OPERATIONAL_INPUT" "$project/.pi/extensions/lib/fm-operational-input.ts"
   printf '%s\n' on >"$home/config/calm"
   printf '%s\n' '{"hideThinkingBlock":true,"terminal":{"clearOnShrink":false}}' >"$config/settings.json"
@@ -2990,6 +2998,7 @@ test_working_ship_geometry_and_lifecycle() {
   cp "$VISIBILITY" "$fixture/lib/fm-calm-visibility.ts"
   cp "$WORKING_SHIP" "$fixture/lib/fm-calm-working-ship.ts"
   cp "$WORKING_SHIP_SPRITE" "$fixture/lib/fm-calm-working-ship-sprite.ts"
+  cp "$WORKING_LIGHTHOUSE" "$fixture/lib/fm-calm-working-lighthouse.ts"
   cp "$PI_OPERATIONAL_INPUT" "$fixture/lib/fm-operational-input.ts"
   ln -s "$PI_PACKAGE_DIR" "$fixture/node_modules/@earendil-works/pi-coding-agent"
   ln -s "$PI_PACKAGE_DIR/node_modules/@earendil-works/pi-tui" "$fixture/node_modules/@earendil-works/pi-tui"
@@ -2997,6 +3006,7 @@ test_working_ship_geometry_and_lifecycle() {
   printf '%s\n' '{"type":"module"}' >"$fixture/package.json"
 
   out=$(cd "$fixture" && EXT="$fixture/fm-calm.ts" FM_HOME="$fixture/home" PI_PACKAGE_DIR="$PI_PACKAGE_DIR" STANDALONE_CALM_SHIP="$standalone_ship" node --input-type=module 2>&1 <<'JS'
+import { readFileSync, statSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 const packageRoot = process.env.PI_PACKAGE_DIR;
@@ -3015,7 +3025,7 @@ const {
   CALM_WORKING_SHIP_TICK_MS,
   CALM_WORKING_SHIP_TICKS_PER_MOVE,
   createCalmWorkingShipAnimation,
-  createCalmWorkingShipWidget,
+  createCalmWorkingWidget,
 } = ship;
 
 const ESC = "\u001b";
@@ -3343,7 +3353,7 @@ for (const width of [40, 16, 8, 6, 5, 4, 3, 2]) {
   const frozenPhase = animation.waterPhase();
   check(frozenColumn > 0, `continuity setup never left the left edge: ${frozenColumn}`);
 
-  const first = createCalmWorkingShipWidget(tui, animation);
+  const first = createCalmWorkingWidget(tui, animation);
   check(first.render(40) && animation.position() === frozenColumn, "binding a widget moved the frozen boat");
   first.dispose();
   // Dispose freezes; further wall time without ticks must not change logical state.
@@ -3351,7 +3361,7 @@ for (const width of [40, 16, 8, 6, 5, 4, 3, 2]) {
   check(animation.direction() === frozenDirection, "dispose changed the frozen direction");
   check(animation.waterPhase() === frozenPhase, "dispose changed the frozen water phase");
 
-  const resumed = createCalmWorkingShipWidget(tui, animation);
+  const resumed = createCalmWorkingWidget(tui, animation);
   const firstFrame = resumed.render(40);
   check(
     animation.position() === frozenColumn && animation.direction() === frozenDirection,
@@ -3422,9 +3432,9 @@ for (const width of [40, 16, 8, 6, 5, 4, 3, 2]) {
     scenario.setup(edge);
     edge.render(12);
     const frozen = { column: edge.position(), direction: edge.direction(), phase: edge.waterPhase() };
-    const paused = createCalmWorkingShipWidget(tui, edge);
+    const paused = createCalmWorkingWidget(tui, edge);
     paused.dispose();
-    const again = createCalmWorkingShipWidget(tui, edge);
+    const again = createCalmWorkingWidget(tui, edge);
     again.render(12);
     check(
       edge.position() === frozen.column && edge.direction() === frozen.direction && edge.waterPhase() === frozen.phase,
@@ -3478,7 +3488,7 @@ for (const width of [40, 16, 8, 6, 5, 4, 3, 2]) {
   try {
     const tui = { renderRequests: 0, requestRender() { this.renderRequests += 1; } };
     const animation = createCalmWorkingShipAnimation();
-    const first = createCalmWorkingShipWidget(tui, animation);
+    const first = createCalmWorkingWidget(tui, animation);
     first.render(40);
     callbacks[callbacks.length - 1]();
     callbacks[callbacks.length - 1]();
@@ -3490,7 +3500,7 @@ for (const width of [40, 16, 8, 6, 5, 4, 3, 2]) {
       "dispose retained state from unpainted timer ticks",
     );
 
-    const resumed = createCalmWorkingShipWidget(tui, animation);
+    const resumed = createCalmWorkingWidget(tui, animation);
     resumed.render(40);
     for (let step = 0; step < CALM_WORKING_SHIP_TICKS_PER_MOVE; step += 1) {
       callbacks[callbacks.length - 1]();
@@ -3501,7 +3511,7 @@ for (const width of [40, 16, 8, 6, 5, 4, 3, 2]) {
     resumed.dispose();
 
     const committed = createCalmWorkingShipAnimation();
-    const progressing = createCalmWorkingShipWidget(tui, committed);
+    const progressing = createCalmWorkingWidget(tui, committed);
     progressing.render(40);
     callbacks[callbacks.length - 1]();
     progressing.render(40);
@@ -3511,7 +3521,7 @@ for (const width of [40, 16, 8, 6, 5, 4, 3, 2]) {
     check(committed.position() === 0, "dispose changed the committed column after an unpainted tick");
     check(committed.waterPhase() === renderedPhase, "dispose changed the committed phase after an unpainted tick");
 
-    const committedResume = createCalmWorkingShipWidget(tui, committed);
+    const committedResume = createCalmWorkingWidget(tui, committed);
     committedResume.render(40);
     for (let step = 0; step < CALM_WORKING_SHIP_TICKS_PER_MOVE - 2; step += 1) {
       callbacks[callbacks.length - 1]();
@@ -3540,7 +3550,7 @@ for (const width of [40, 16, 8, 6, 5, 4, 3, 2]) {
       }
       check(reached, `could not prepare bounce state ${targetPosition}/${targetDirection}`);
       const before = { position: edge.position(), direction: edge.direction(), phase: edge.waterPhase() };
-      const paused = createCalmWorkingShipWidget(tui, edge);
+      const paused = createCalmWorkingWidget(tui, edge);
       paused.render(12);
       for (let step = 0; step < CALM_WORKING_SHIP_TICKS_PER_MOVE; step += 1) {
         callbacks[callbacks.length - 1]();
@@ -3552,7 +3562,7 @@ for (const width of [40, 16, 8, 6, 5, 4, 3, 2]) {
           edge.waterPhase() === before.phase,
         `unpainted bounce tick escaped ${targetPosition}/${targetDirection}`,
       );
-      const resumedEdge = createCalmWorkingShipWidget(tui, edge);
+      const resumedEdge = createCalmWorkingWidget(tui, edge);
       resumedEdge.render(12);
       check(
         edge.position() === before.position && edge.direction() === before.direction,
@@ -3568,10 +3578,12 @@ for (const width of [40, 16, 8, 6, 5, 4, 3, 2]) {
 
 // --- Lifecycle through the Calm extension's registered handlers --------------------
 let liveTimers = 0;
+let tickLiveWidget;
 const realSetInterval = globalThis.setInterval;
 const realClearInterval = globalThis.clearInterval;
 globalThis.setInterval = (...args) => {
   liveTimers += 1;
+  tickLiveWidget = args[0];
   return realSetInterval(...args);
 };
 globalThis.clearInterval = (timer) => {
@@ -3610,6 +3622,7 @@ for (const event of ["session_start", "agent_start", "agent_settled", "session_s
 }
 
 let renderRequests = 0;
+const notices = [];
 const tui = { requestRender: () => { renderRequests += 1; } };
 const ui = {
   workingVisible: [],
@@ -3640,7 +3653,7 @@ const ui = {
   setHiddenThinkingLabel() {},
   setStatus() {},
   setToolsExpanded() {},
-  notify() {},
+  notify(message, level) { notices.push({ message, level }); },
   theme,
 };
 const ctx = { ui };
@@ -3689,6 +3702,8 @@ ui.setWidget(standaloneSlot, undefined);
 
 // --- Calm off leaves Pi's stock working behavior completely untouched -------------
 await fire("session_start", { reason: "startup" });
+await calmCommand.handler("status", ctx);
+check(notices.pop()?.message === "Calm: off · style: boat", "missing style did not default to boat in /calm status");
 reset();
 for (const event of ["agent_start", "agent_settled", "session_shutdown"]) {
   await fire(event, { reason: "quit" });
@@ -3913,6 +3928,102 @@ check(
 );
 ui.setWidget(standaloneSlot, undefined);
 
+// --- The local style changes only the next working period -------------------------
+const stylePath = `${process.env.FM_HOME}/config/calm-style`;
+const isLighthouse = (frame) => frame.length === 2 && strip(frame[0]).includes("╭●╮") && strip(frame[1]).includes("▟█▙");
+await calmCommand.handler("", ctx);
+await fire("agent_start");
+const stillBoat = shipWidget();
+check(strip(stillBoat.render(40)[1]).includes(HULL), "default run stopped showing the original boat");
+await calmCommand.handler("style lighthouse", ctx);
+check(readFileSync(stylePath, "utf8") === "lighthouse\n", "style choice was not persisted locally");
+check((statSync(stylePath).mode & 0o777) === 0o600, "style file is not private");
+check(readFileSync(`${process.env.FM_HOME}/config/calm`, "utf8") === "on\n", "style command changed the Calm toggle");
+await calmCommand.handler("status", ctx);
+check(notices.pop()?.message === "Calm: on · style: lighthouse", "/calm status did not report the saved style");
+await fire("agent_start");
+check(shipWidget() === stillBoat && liveTimers === 1, "style command replaced the active run's boat");
+await fire("agent_settled");
+await fire("agent_start");
+const lighthouse = shipWidget();
+check(ui.widgets.size === 1 && liveTimers === 1, "lighthouse did not reuse the single working slot and timer");
+check(ui.workingVisible.at(-1) === false, "lighthouse did not hide the stock working row");
+
+// Sample one full beam sweep using the real scheduler callback, not wall-clock sleeps.
+for (const width of [80, 40]) {
+  const beams = new Set();
+  let waterChanged = false;
+  let previous;
+  for (let tick = 0; tick < CALM_WORKING_SHIP_TICKS_PER_MOVE * 17; tick += 1) {
+    const frame = lighthouse.render(width);
+    check(isLighthouse(frame), `lighthouse geometry was lost at ${width} columns`);
+    const [top, bottom] = frame.map(strip);
+    const towerStart = Math.floor((width - 3) / 2);
+    check(top.indexOf("╭●╮") === towerStart && bottom.indexOf("▟█▙") === towerStart,
+      `lighthouse shifted or detached from its base at width ${width}`);
+    check(frame.every((row) => visibleWidth(row) <= width) && visibleWidth(frame[1]) === width,
+      `lighthouse or blue swell did not fit width ${width}`);
+    check(frame[0].includes(`${YELLOW}●${RESET}`) && frame[1].includes(`${ESC}[37m▟█▙${RESET}`),
+      "lighthouse did not use standard yellow/white");
+    check(frame[1].includes(BLUE) && /^[▁▂▃▄]+▟█▙[▁▂▃▄]+$/.test(bottom),
+      "lighthouse did not preserve a continuous blue swell around the tower");
+    beams.add(top.trim());
+    waterChanged ||= previous?.[0] === frame[0] && previous[1] !== frame[1];
+    previous = frame;
+    tickLiveWidget();
+  }
+  check([...beams].some((row) => !row.startsWith("╭●╮")) && [...beams].some((row) => !row.endsWith("╭●╮")),
+    "lighthouse beam did not sweep left and right");
+  check(beams.size > 4 && waterChanged, "lighthouse beam and water did not move at separate calm cadences");
+}
+
+// Shrinking from a wide frame keeps a visible beacon even if the full tower will not fit.
+for (const width of [5, 4, 2, 1, 0]) {
+  const frame = lighthouse.render(width);
+  check(frame.every((row) => visibleWidth(row) <= width), `lighthouse wrapped at width ${width}`);
+  if (width === 0) check(frame.length === 0, "zero-width lighthouse drew a row");
+  else if (width < 5) check(frame.length === 1 && strip(frame[0]).includes("●"), `no narrow beacon at width ${width}`);
+  else check(isLighthouse(frame), "minimum full lighthouse lost its two rows");
+}
+const frozen = lighthouse.render(40);
+for (let tick = 0; tick < CALM_WORKING_SHIP_TICKS_PER_MOVE; tick += 1) tickLiveWidget();
+await fire("agent_settled");
+check(liveTimers === 0 && lighthouse.render(40).length === 0 && ui.widgets.size === 0,
+  "settling left a visible lighthouse or timer");
+await fire("agent_start");
+check(JSON.stringify(shipWidget().render(40)) === JSON.stringify(frozen),
+  "resuming did not restore the last painted lighthouse frame after unpainted ticks");
+const resized = shipWidget().render(80);
+check(isLighthouse(resized) && strip(resized[0]).trim() === strip(frozen[0]).trim(),
+  "resizing did not preserve the lighthouse sweep position");
+await fire("agent_settled");
+
+// A saved choice survives session replacement, and invalid local config warns once.
+await fire("session_start", { reason: "resume" });
+await fire("agent_start");
+check(isLighthouse(shipWidget().render(40)), "saved lighthouse choice did not survive session replacement");
+await fire("agent_settled");
+await calmCommand.handler("style unknown", ctx);
+check(notices.at(-1)?.level === "warning" && /boat/.test(notices.at(-1)?.message), "invalid style command did not warn about boat fallback");
+check(readFileSync(stylePath, "utf8") === "boat\n", "invalid command did not store the boat fallback");
+await fire("agent_start");
+check(strip(shipWidget().render(40)[1]).includes(HULL), "invalid style command did not fall back to boat");
+await fire("agent_settled");
+writeFileSync(stylePath, "unknown\n");
+notices.length = 0;
+await fire("session_start", { reason: "reload" });
+await fire("agent_start");
+check(strip(shipWidget().render(40)[1]).includes(HULL), "invalid local file did not fall back to boat");
+await fire("agent_settled");
+check(notices.length === 1 && notices[0].level === "warning" && /boat/.test(notices[0].message),
+  "invalid style file did not show exactly one fallback warning");
+await calmCommand.handler("style boat", ctx);
+check(notices.at(-1)?.level === "info" && /boat/.test(notices.at(-1)?.message), "explicit boat was not accepted");
+writeFileSync(stylePath, "lighthouse\n");
+await fire("agent_start");
+check(isLighthouse(shipWidget().render(40)), "the next run did not pick up an external style edit");
+await fire("agent_settled");
+
 // --- The visual-only widget never touches session, transcript, or export data ------
 check(
   sessionWrites.length === 0,
@@ -3927,6 +4038,7 @@ JS
   [ "$status" -eq 0 ] || fail "Pi Calm working-ship checks failed: $out"
   [ -z "$out" ] || fail "Pi Calm working-ship test printed output: $out"
   pass "Pi Calm working ship keeps its centered two-row asymmetric Unicode boat inside a deterministic long-wave trough, paints all water standard blue and the whole boat standard yellow with balanced resets, keeps ANSI-stripped width exact, reverses cleanly at both edges and every width, clamps visible and hidden resizes, falls back deterministically when narrow, freezes and resumes across settle/start without hidden-time jumps or duplicate timers, resets only on a fresh session, and leaves Calm-off visibility untouched"
+  pass "Pi Calm style preference defaults to boat, persists locally, changes on the next run, and warns on invalid values; the lighthouse uses a single resize-safe working widget, sweeps in both directions, falls back when narrow, and freezes on the last painted frame"
   if [ -n "$standalone_ship" ]; then
     pass "Pi Calm dual-install coverage read the installed standalone Pi Calm extension's own working-ship slot from $standalone_ship"
   else
@@ -4079,6 +4191,7 @@ test_interactive_terminal_e2e() {
   cp "$VISIBILITY" "$project/.pi/extensions/lib/fm-calm-visibility.ts"
   cp "$WORKING_SHIP" "$project/.pi/extensions/lib/fm-calm-working-ship.ts"
   cp "$WORKING_SHIP_SPRITE" "$project/.pi/extensions/lib/fm-calm-working-ship-sprite.ts"
+  cp "$WORKING_LIGHTHOUSE" "$project/.pi/extensions/lib/fm-calm-working-lighthouse.ts"
   cp "$ROOT/.pi/extensions/lib/fm-operational-input.ts" "$project/.pi/extensions/lib/fm-operational-input.ts"
   cp "$ROOT/.pi/extensions/lib/fm-branch-dispatch.ts" "$project/.pi/extensions/lib/fm-branch-dispatch.ts"
   cp "$ROOT/.pi/extensions/lib/fm-native-contract.ts" "$project/.pi/extensions/lib/fm-native-contract.ts"
@@ -4898,6 +5011,50 @@ JS
     active_screen_wait=$((active_screen_wait + 1))
   done
   assert_not_contains "$(cat "$boat_cleared_snapshot")" '╲▁▁▁╱' "Escape did not remove the resumed working ship"
+
+  # Exercise the setting and widget in the same running Pi, not a new session.
+  tmux -L "$TMUX_SOCKET" resize-window -t "$TMUX_SESSION" -x 80 -y 30
+  tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" -l "/calm style lighthouse"
+  tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" M-s
+  wait_for_text "$working_snapshot" "Calm style: lighthouse (next run)" \
+    || fail "Pi $version did not confirm /calm style lighthouse"
+  tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" -l "/calm status"
+  tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" M-s
+  wait_for_text "$working_snapshot" "Calm: on · style: lighthouse" \
+    || fail "Pi $version did not display the active Calm style"
+  tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" -l "/calm-boat-e2e"
+  tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" M-s
+  wait_for_text "$working_snapshot" '╭●╮' \
+    || fail "Pi $version did not show the lighthouse during the next provider wait"
+  assert_contains "$(cat "$working_snapshot")" '▟█▙' "Pi $version lost the lighthouse base"
+  assert_not_contains "$(cat "$working_snapshot")" "Working..." "Pi $version kept its stock working row alongside the lighthouse"
+  tmux -L "$TMUX_SOCKET" resize-window -t "$TMUX_SESSION" -x 40 -y 30
+  local lighthouse_water
+  active_screen_wait=0
+  while [ "$active_screen_wait" -lt 120 ]; do
+    tmux -L "$TMUX_SOCKET" capture-pane -p -t "$TMUX_SESSION" >"$working_snapshot"
+    lighthouse_water=$(grep -F '▟█▙' "$working_snapshot" | head -1)
+    [ "${#lighthouse_water}" -eq 40 ] && break
+    sleep 0.05
+    active_screen_wait=$((active_screen_wait + 1))
+  done
+  [ "${#lighthouse_water}" -eq 40 ] || fail "Pi $version did not reflow the lighthouse to 40 columns"
+  tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" Escape
+  active_screen_wait=0
+  while [ "$active_screen_wait" -lt 120 ]; do
+    tmux -L "$TMUX_SOCKET" capture-pane -p -t "$TMUX_SESSION" -S -600 >"$working_snapshot"
+    [ "$(grep -Fc 'Operation aborted' "$working_snapshot" || true)" -ge 3 ] && break
+    sleep 0.05
+    active_screen_wait=$((active_screen_wait + 1))
+  done
+  [ "$active_screen_wait" -lt 120 ] || fail "Pi $version did not settle the lighthouse run on Escape"
+  assert_not_contains "$(cat "$working_snapshot")" '▟█▙' "Pi $version left the lighthouse on screen after Escape"
+  tmux -L "$TMUX_SOCKET" resize-window -t "$TMUX_SESSION" -x 100 -y 30
+  tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" -l "/calm style boat"
+  tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" M-s
+  wait_for_text "$working_snapshot" "Calm style: boat (next run)" \
+    || fail "Pi $version did not confirm switching back to boat"
+  pass "Pi $version /calm status reports lighthouse and its working widget reflows from 80 to 40 columns and clears on Escape"
 
   # Calm off restores Pi's stock working row and never shows the ship.
   tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" -l "/calm"
