@@ -15,6 +15,7 @@ VISIBILITY="$ROOT/.pi/extensions/lib/fm-calm-visibility.ts"
 WORKING_SHIP="$ROOT/.pi/extensions/lib/fm-calm-working-ship.ts"
 WORKING_SHIP_SPRITE="$ROOT/.pi/extensions/lib/fm-calm-working-ship-sprite.ts"
 WORKING_LIGHTHOUSE="$ROOT/.pi/extensions/lib/fm-calm-working-lighthouse.ts"
+WORKING_SANTA="$ROOT/.pi/extensions/lib/fm-calm-working-santa.ts"
 WATCH_EXT="$ROOT/.pi/extensions/fm-primary-pi-watch.ts"
 OPERATIONAL_INPUT="$ROOT/bin/fm-operational-input.sh"
 PI_OPERATIONAL_INPUT="$ROOT/.pi/extensions/lib/fm-operational-input.ts"
@@ -207,7 +208,7 @@ test_home_resolution() {
   cp "$VISIBILITY" "$fixture/project/.pi/extensions/lib/fm-calm-visibility.ts"
   cp "$WORKING_SHIP" "$fixture/project/.pi/extensions/lib/fm-calm-working-ship.ts"
   cp "$WORKING_SHIP_SPRITE" "$fixture/project/.pi/extensions/lib/fm-calm-working-ship-sprite.ts"
-  cp "$WORKING_LIGHTHOUSE" "$fixture/project/.pi/extensions/lib/fm-calm-working-lighthouse.ts"
+  cp "$WORKING_LIGHTHOUSE" "$WORKING_SANTA" "$fixture/project/.pi/extensions/lib/"
   cp "$PI_OPERATIONAL_INPUT" "$fixture/project/.pi/extensions/lib/fm-operational-input.ts"
   ln -s "$PI_PACKAGE_DIR" "$fixture/project/node_modules/@earendil-works/pi-coding-agent"
   ln -s "$PI_PACKAGE_DIR/node_modules/@earendil-works/pi-tui" "$fixture/project/node_modules/@earendil-works/pi-tui"
@@ -333,7 +334,7 @@ test_pi_compat_degraded_adapter() {
   cp "$VISIBILITY" "$fixture/project/.pi/extensions/lib/fm-calm-visibility.ts"
   cp "$WORKING_SHIP" "$fixture/project/.pi/extensions/lib/fm-calm-working-ship.ts"
   cp "$WORKING_SHIP_SPRITE" "$fixture/project/.pi/extensions/lib/fm-calm-working-ship-sprite.ts"
-  cp "$WORKING_LIGHTHOUSE" "$fixture/project/.pi/extensions/lib/fm-calm-working-lighthouse.ts"
+  cp "$WORKING_LIGHTHOUSE" "$WORKING_SANTA" "$fixture/project/.pi/extensions/lib/"
   cp "$PI_OPERATIONAL_INPUT" "$fixture/project/.pi/extensions/lib/fm-operational-input.ts"
   ln -s "$PI_PACKAGE_DIR" "$fixture/project/node_modules/@earendil-works/pi-coding-agent"
   ln -s "$PI_PACKAGE_DIR/node_modules/@earendil-works/pi-tui" "$fixture/project/node_modules/@earendil-works/pi-tui"
@@ -436,7 +437,7 @@ test_pi_compat_missing_adapter_exports() {
   cp "$VISIBILITY" "$fixture/project/.pi/extensions/lib/fm-calm-visibility.ts"
   cp "$WORKING_SHIP" "$fixture/project/.pi/extensions/lib/fm-calm-working-ship.ts"
   cp "$WORKING_SHIP_SPRITE" "$fixture/project/.pi/extensions/lib/fm-calm-working-ship-sprite.ts"
-  cp "$WORKING_LIGHTHOUSE" "$fixture/project/.pi/extensions/lib/fm-calm-working-lighthouse.ts"
+  cp "$WORKING_LIGHTHOUSE" "$WORKING_SANTA" "$fixture/project/.pi/extensions/lib/"
   cp "$PI_OPERATIONAL_INPUT" "$fixture/project/.pi/extensions/lib/fm-operational-input.ts"
   printf '%s\n' '{"type":"module"}' >"$fixture/project/package.json"
   printf '%s\n' \
@@ -818,7 +819,7 @@ test_builtin_gate_load_time() {
   cp "$VISIBILITY" "$fixture/project/.pi/extensions/lib/fm-calm-visibility.ts"
   cp "$WORKING_SHIP" "$fixture/project/.pi/extensions/lib/fm-calm-working-ship.ts"
   cp "$WORKING_SHIP_SPRITE" "$fixture/project/.pi/extensions/lib/fm-calm-working-ship-sprite.ts"
-  cp "$WORKING_LIGHTHOUSE" "$fixture/project/.pi/extensions/lib/fm-calm-working-lighthouse.ts"
+  cp "$WORKING_LIGHTHOUSE" "$WORKING_SANTA" "$fixture/project/.pi/extensions/lib/"
   cp "$PI_OPERATIONAL_INPUT" "$fixture/project/.pi/extensions/lib/fm-operational-input.ts"
   ln -s "$PI_PACKAGE_DIR" "$fixture/project/node_modules/@earendil-works/pi-coding-agent"
   ln -s "$PI_PACKAGE_DIR/node_modules/@earendil-works/pi-tui" "$fixture/project/node_modules/@earendil-works/pi-tui"
@@ -908,7 +909,7 @@ test_calm_activation_collision_and_regression_bound() {
   cp "$VISIBILITY" "$fixture/project/.pi/extensions/lib/fm-calm-visibility.ts"
   cp "$WORKING_SHIP" "$fixture/project/.pi/extensions/lib/fm-calm-working-ship.ts"
   cp "$WORKING_SHIP_SPRITE" "$fixture/project/.pi/extensions/lib/fm-calm-working-ship-sprite.ts"
-  cp "$WORKING_LIGHTHOUSE" "$fixture/project/.pi/extensions/lib/fm-calm-working-lighthouse.ts"
+  cp "$WORKING_LIGHTHOUSE" "$WORKING_SANTA" "$fixture/project/.pi/extensions/lib/"
   cp "$PI_OPERATIONAL_INPUT" "$fixture/project/.pi/extensions/lib/fm-operational-input.ts"
   ln -s "$PI_PACKAGE_DIR" "$fixture/project/node_modules/@earendil-works/pi-coding-agent"
   ln -s "$PI_PACKAGE_DIR/node_modules/@earendil-works/pi-tui" "$fixture/project/node_modules/@earendil-works/pi-tui"
@@ -1126,7 +1127,7 @@ test_rendering_and_session_lifecycle() {
   cp "$VISIBILITY" "$fixture/lib/fm-calm-visibility.ts"
   cp "$WORKING_SHIP" "$fixture/lib/fm-calm-working-ship.ts"
   cp "$WORKING_SHIP_SPRITE" "$fixture/lib/fm-calm-working-ship-sprite.ts"
-  cp "$WORKING_LIGHTHOUSE" "$fixture/lib/fm-calm-working-lighthouse.ts"
+  cp "$WORKING_LIGHTHOUSE" "$WORKING_SANTA" "$fixture/lib/"
   cp "$ROOT/.pi/extensions/lib/fm-operational-input.ts" "$fixture/lib/fm-operational-input.ts"
   cp "$ROOT/.pi/extensions/lib/fm-branch-dispatch.ts" "$fixture/lib/fm-branch-dispatch.ts"
   cp "$ROOT/.pi/extensions/lib/fm-native-contract.ts" "$fixture/lib/fm-native-contract.ts"
@@ -1263,8 +1264,8 @@ if (!calmCommand || !handlers.has("session_start")) {
 if (handlers.has("input")) {
   throw new Error("Calm registered a semantic input interceptor");
 }
-if (!/\bstatus\b/.test(calmCommand.description) || !/\blighthouse\b/.test(calmCommand.description)) {
-  throw new Error("Calm help does not mention status or the lighthouse choice");
+if (!["status", "boat", "lighthouse", "santa"].every((choice) => calmCommand.description.includes(choice))) {
+  throw new Error("Calm help does not mention status and all style choices");
 }
 
 for (const itemClass of visibility.CALM_TRANSCRIPT_CLASSES) {
@@ -1849,7 +1850,7 @@ test_calm_mid_turn_working_notes() {
   cp "$VISIBILITY" "$fixture/lib/fm-calm-visibility.ts"
   cp "$WORKING_SHIP" "$fixture/lib/fm-calm-working-ship.ts"
   cp "$WORKING_SHIP_SPRITE" "$fixture/lib/fm-calm-working-ship-sprite.ts"
-  cp "$WORKING_LIGHTHOUSE" "$fixture/lib/fm-calm-working-lighthouse.ts"
+  cp "$WORKING_LIGHTHOUSE" "$WORKING_SANTA" "$fixture/lib/"
   cp "$PI_OPERATIONAL_INPUT" "$fixture/lib/fm-operational-input.ts"
   ln -s "$PI_PACKAGE_DIR" "$fixture/node_modules/@earendil-works/pi-coding-agent"
   ln -s "$PI_PACKAGE_DIR/node_modules/@earendil-works/pi-tui" "$fixture/node_modules/@earendil-works/pi-tui"
@@ -2157,7 +2158,7 @@ test_operational_followup_turn_e2e() {
   cp "$VISIBILITY" "$project/.pi/extensions/lib/fm-calm-visibility.ts"
   cp "$WORKING_SHIP" "$project/.pi/extensions/lib/fm-calm-working-ship.ts"
   cp "$WORKING_SHIP_SPRITE" "$project/.pi/extensions/lib/fm-calm-working-ship-sprite.ts"
-  cp "$WORKING_LIGHTHOUSE" "$project/.pi/extensions/lib/fm-calm-working-lighthouse.ts"
+  cp "$WORKING_LIGHTHOUSE" "$WORKING_SANTA" "$project/.pi/extensions/lib/"
   cp "$PI_OPERATIONAL_INPUT" "$project/.pi/extensions/lib/fm-operational-input.ts"
   printf '%s\n' '{"followUpMode":"all"}' >"$config/settings.json"
 
@@ -2527,7 +2528,7 @@ test_queued_operational_escape_e2e() {
   cp "$VISIBILITY" "$project/.pi/extensions/lib/fm-calm-visibility.ts"
   cp "$WORKING_SHIP" "$project/.pi/extensions/lib/fm-calm-working-ship.ts"
   cp "$WORKING_SHIP_SPRITE" "$project/.pi/extensions/lib/fm-calm-working-ship-sprite.ts"
-  cp "$WORKING_LIGHTHOUSE" "$project/.pi/extensions/lib/fm-calm-working-lighthouse.ts"
+  cp "$WORKING_LIGHTHOUSE" "$WORKING_SANTA" "$project/.pi/extensions/lib/"
   cp "$PI_OPERATIONAL_INPUT" "$project/.pi/extensions/lib/fm-operational-input.ts"
   printf '%s\n' '{"followUpMode":"all"}' >"$config/settings.json"
 
@@ -2745,7 +2746,7 @@ test_hidden_block_geometry_e2e() {
   cp "$VISIBILITY" "$project/.pi/extensions/lib/fm-calm-visibility.ts"
   cp "$WORKING_SHIP" "$project/.pi/extensions/lib/fm-calm-working-ship.ts"
   cp "$WORKING_SHIP_SPRITE" "$project/.pi/extensions/lib/fm-calm-working-ship-sprite.ts"
-  cp "$WORKING_LIGHTHOUSE" "$project/.pi/extensions/lib/fm-calm-working-lighthouse.ts"
+  cp "$WORKING_LIGHTHOUSE" "$WORKING_SANTA" "$project/.pi/extensions/lib/"
   cp "$PI_OPERATIONAL_INPUT" "$project/.pi/extensions/lib/fm-operational-input.ts"
   printf '%s\n' on >"$home/config/calm"
   printf '%s\n' '{"hideThinkingBlock":true,"terminal":{"clearOnShrink":false}}' >"$config/settings.json"
@@ -2998,7 +2999,7 @@ test_working_ship_geometry_and_lifecycle() {
   cp "$VISIBILITY" "$fixture/lib/fm-calm-visibility.ts"
   cp "$WORKING_SHIP" "$fixture/lib/fm-calm-working-ship.ts"
   cp "$WORKING_SHIP_SPRITE" "$fixture/lib/fm-calm-working-ship-sprite.ts"
-  cp "$WORKING_LIGHTHOUSE" "$fixture/lib/fm-calm-working-lighthouse.ts"
+  cp "$WORKING_LIGHTHOUSE" "$WORKING_SANTA" "$fixture/lib/"
   cp "$PI_OPERATIONAL_INPUT" "$fixture/lib/fm-operational-input.ts"
   ln -s "$PI_PACKAGE_DIR" "$fixture/node_modules/@earendil-works/pi-coding-agent"
   ln -s "$PI_PACKAGE_DIR/node_modules/@earendil-works/pi-tui" "$fixture/node_modules/@earendil-works/pi-tui"
@@ -4021,7 +4022,89 @@ await calmCommand.handler("style boat", ctx);
 check(notices.at(-1)?.level === "info" && /boat/.test(notices.at(-1)?.message), "explicit boat was not accepted");
 writeFileSync(stylePath, "lighthouse\n");
 await fire("agent_start");
-check(isLighthouse(shipWidget().render(40)), "the next run did not pick up an external style edit");
+const externallySelectedLighthouse = shipWidget();
+check(isLighthouse(externallySelectedLighthouse.render(40)), "the next run did not pick up an external style edit");
+
+// Santa uses the same working slot and cadences, without replacing the current run.
+await calmCommand.handler("style santa", ctx);
+check(notices.pop()?.message === "Calm style: santa (next run)", "/calm did not confirm Santa");
+check(readFileSync(stylePath, "utf8") === "santa\n", "Santa was not saved locally");
+await calmCommand.handler("status", ctx);
+check(notices.pop()?.message === "Calm: on · style: santa", "/calm status did not report Santa");
+await calmCommand.handler("style santa extra", ctx);
+check(notices.pop()?.message.includes("style santa"), "/calm usage did not list Santa");
+check(shipWidget() === externallySelectedLighthouse && liveTimers === 1,
+  "selecting Santa replaced the active lighthouse");
+await fire("agent_settled");
+await fire("agent_start");
+const santa = shipWidget();
+check(ui.widgets.size === 1 && liveTimers === 1 && ui.workingVisible.at(-1) === false,
+  "Santa did not replace Pi's working row with one widget and timer");
+
+const santaTeam = (top) => top.match(/◢●▙╮╌╌▰╱╤|╤╲▰╌╌╭▟●◣/);
+const santaRunner = /⠢⣀⣀⠔|⠑⠤⠤⠊/;
+for (const width of [80, 40]) {
+  let previous;
+  let moved = 0;
+  let cloudDrift = false;
+  const headings = new Set();
+  const poses = new Set();
+  // Enough frames to cross the track and turn back even at 80 columns.
+  for (let tick = 0; tick < width * CALM_WORKING_SHIP_TICKS_PER_MOVE * 2; tick += 1) {
+    const frame = santa.render(width);
+    check(frame.length === 2 && frame.every((row) => visibleWidth(row) === width),
+      `Santa did not fit two rows at ${width} columns`);
+    const [top, cloud] = frame.map(strip);
+    const team = santaTeam(top);
+    const runner = cloud.match(santaRunner);
+    check(team && runner && top.endsWith("☾"), "Santa's sleigh, reindeer, runner, or moon was lost");
+    const right = team[0].startsWith("◢");
+    check(runner.index === team.index + (right ? 0 : 5), "Santa's runner detached from the sleigh");
+    check(/^[⣀⣤⣶⣾]+$/.test(cloud.replace(santaRunner, "").replace(/[⠌⠡]/, "")),
+      "the sleigh did not travel over a continuous cloud band");
+    check(frame[0].includes(`${ESC}[31m`) && frame[0].includes(`${ESC}[37m●${RESET}`) &&
+      frame[0].includes(YELLOW) && frame[0].endsWith(`${ESC}[93m☾${RESET}`) &&
+      frame[1].includes(`${ESC}[37m`) && frame[1].includes(`${ESC}[90m`),
+      "Santa lost its ANSI red, white, brown, gray or yellow palette");
+    headings.add(right);
+    poses.add(runner[0]);
+    if (previous) {
+      const distance = Math.abs(team.index - previous.column);
+      check(distance <= 1, "Santa jumped more than a column per tick");
+      moved += distance;
+      cloudDrift ||= distance === 0 && cloud !== previous.cloud;
+    }
+    previous = { column: team.index, cloud };
+    tickLiveWidget();
+  }
+  check(headings.size === 2 && poses.size === 2 && cloudDrift,
+    "Santa did not turn around and bob, or the clouds did not move between sleigh steps");
+  check(moved === 2 * width - 1, "Santa did not travel at the boat's movement cadence");
+}
+
+// Freeze a wide frame, discard unpainted ticks, then narrow and restore that same run.
+const frozenSanta = santa.render(80);
+for (let tick = 0; tick < CALM_WORKING_SHIP_TICKS_PER_MOVE * 2; tick += 1) tickLiveWidget();
+await fire("agent_settled");
+check(santa.render(80).length === 0 && liveTimers === 0 && ui.widgets.size === 0,
+  "settling left Santa or its timer behind");
+await fire("agent_start");
+const resumedSanta = shipWidget();
+check(JSON.stringify(resumedSanta.render(80)) === JSON.stringify(frozenSanta),
+  "Santa did not resume the last painted frame");
+for (const width of [40, 11, 10, 5, 3, 2, 1, 0, 80]) {
+  const frame = resumedSanta.render(width);
+  check(frame.every((row) => visibleWidth(row) === width), `Santa wrapped at width ${width}`);
+  if (width === 0) check(frame.length === 0, "zero-width Santa rendered a row");
+  else if (width < 11) check(frame.length === 1 && /^[⣀⣤⣶⣾]*[◢▰]/.test(strip(frame[0])),
+    `missing single-row sleigh at width ${width}`);
+  else check(frame.length === 2 && santaTeam(strip(frame[0])) && strip(frame[0]).endsWith("☾"),
+    `Santa did not reflow its full scene to width ${width}`);
+}
+await fire("agent_settled");
+await fire("session_start", { reason: "resume" });
+await fire("agent_start");
+check(santaTeam(strip(shipWidget().render(40)[0])), "saved Santa did not survive session replacement");
 await fire("agent_settled");
 
 // --- The visual-only widget never touches session, transcript, or export data ------
@@ -4039,6 +4122,7 @@ JS
   [ -z "$out" ] || fail "Pi Calm working-ship test printed output: $out"
   pass "Pi Calm working ship keeps its centered two-row asymmetric Unicode boat inside a deterministic long-wave trough, paints all water standard blue and the whole boat standard yellow with balanced resets, keeps ANSI-stripped width exact, reverses cleanly at both edges and every width, clamps visible and hidden resizes, falls back deterministically when narrow, freezes and resumes across settle/start without hidden-time jumps or duplicate timers, resets only on a fresh session, and leaves Calm-off visibility untouched"
   pass "Pi Calm style preference defaults to boat, persists locally, changes on the next run, and warns on invalid values; the lighthouse uses a single resize-safe working widget, sweeps in both directions, falls back when narrow, and freezes on the last painted frame"
+  pass "Pi Calm Santa saves and reports its style, drifts at the boat cadence over animated clouds, bobs and turns with the reindeer, fits through narrow resizes, and restores its last painted frame after settling"
   if [ -n "$standalone_ship" ]; then
     pass "Pi Calm dual-install coverage read the installed standalone Pi Calm extension's own working-ship slot from $standalone_ship"
   else
@@ -4191,7 +4275,7 @@ test_interactive_terminal_e2e() {
   cp "$VISIBILITY" "$project/.pi/extensions/lib/fm-calm-visibility.ts"
   cp "$WORKING_SHIP" "$project/.pi/extensions/lib/fm-calm-working-ship.ts"
   cp "$WORKING_SHIP_SPRITE" "$project/.pi/extensions/lib/fm-calm-working-ship-sprite.ts"
-  cp "$WORKING_LIGHTHOUSE" "$project/.pi/extensions/lib/fm-calm-working-lighthouse.ts"
+  cp "$WORKING_LIGHTHOUSE" "$WORKING_SANTA" "$project/.pi/extensions/lib/"
   cp "$ROOT/.pi/extensions/lib/fm-operational-input.ts" "$project/.pi/extensions/lib/fm-operational-input.ts"
   cp "$ROOT/.pi/extensions/lib/fm-branch-dispatch.ts" "$project/.pi/extensions/lib/fm-branch-dispatch.ts"
   cp "$ROOT/.pi/extensions/lib/fm-native-contract.ts" "$project/.pi/extensions/lib/fm-native-contract.ts"
@@ -5049,12 +5133,56 @@ JS
   done
   [ "$active_screen_wait" -lt 120 ] || fail "Pi $version did not settle the lighthouse run on Escape"
   assert_not_contains "$(cat "$working_snapshot")" '▟█▙' "Pi $version left the lighthouse on screen after Escape"
+  pass "Pi $version /calm status reports lighthouse and its working widget reflows from 80 to 40 columns and clears on Escape"
+
+  # Santa replaces that same row in the real terminal, including after a resize.
+  tmux -L "$TMUX_SOCKET" resize-window -t "$TMUX_SESSION" -x 80 -y 30
+  tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" -l "/calm style santa"
+  tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" M-s
+  wait_for_text "$working_snapshot" "Calm style: santa (next run)" \
+    || fail "Pi $version did not confirm /calm style santa"
+  tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" -l "/calm status"
+  tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" M-s
+  wait_for_text "$working_snapshot" "Calm: on · style: santa" \
+    || fail "Pi $version did not report Santa in /calm status"
+  tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" -l "/calm-boat-e2e"
+  tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" M-s
+  local santa_sky
+  local width
+  for width in 80 40; do
+    tmux -L "$TMUX_SOCKET" resize-window -t "$TMUX_SESSION" -x "$width" -y 30
+    active_screen_wait=0
+    while [ "$active_screen_wait" -lt 120 ]; do
+      tmux -L "$TMUX_SOCKET" capture-pane -p -t "$TMUX_SESSION" >"$working_snapshot"
+      # tmux can briefly reflow the old sky into two lines before Pi repaints.
+      santa_sky=$(grep -E '([◢]●▙╮|╭▟●◣).*☾$' "$working_snapshot" | head -1)
+      [ "${#santa_sky}" -eq "$width" ] && break
+      sleep 0.05
+      active_screen_wait=$((active_screen_wait + 1))
+    done
+    [ "${#santa_sky}" -eq "$width" ] || fail "Pi $version did not fit Santa's sleigh and moon to $width columns"
+    assert_contains "$(cat "$working_snapshot")" '⣾' "Pi $version lost the clouds at $width columns"
+    assert_not_contains "$(cat "$working_snapshot")" 'Working...' "Pi $version kept its stock working row alongside Santa"
+  done
+  tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" Escape
+  active_screen_wait=0
+  while [ "$active_screen_wait" -lt 120 ]; do
+    tmux -L "$TMUX_SOCKET" capture-pane -p -t "$TMUX_SESSION" -S -600 >"$working_snapshot"
+    if ! grep -Fq '☾' "$working_snapshot" &&
+      [ "$(grep -Fc 'Operation aborted' "$working_snapshot" || true)" -ge 4 ]; then
+      break
+    fi
+    sleep 0.05
+    active_screen_wait=$((active_screen_wait + 1))
+  done
+  [ "$active_screen_wait" -lt 120 ] || fail "Pi $version did not settle the Santa run on Escape"
+  assert_not_contains "$(cat "$working_snapshot")" '☾' "Pi $version left Santa on screen after Escape"
+  pass "Pi $version /calm status reports Santa and its working widget reflows from 80 to 40 columns and clears on Escape"
   tmux -L "$TMUX_SOCKET" resize-window -t "$TMUX_SESSION" -x 100 -y 30
   tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" -l "/calm style boat"
   tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" M-s
   wait_for_text "$working_snapshot" "Calm style: boat (next run)" \
     || fail "Pi $version did not confirm switching back to boat"
-  pass "Pi $version /calm status reports lighthouse and its working widget reflows from 80 to 40 columns and clears on Escape"
 
   # Calm off restores Pi's stock working row and never shows the ship.
   tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" -l "/calm"

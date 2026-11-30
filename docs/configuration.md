@@ -188,7 +188,7 @@ This preference is local to each Firstmate home and is not part of secondmate in
 ## Pi Calm working style (config/calm-style)
 
 Pi keeps its working animation style in the local, gitignored `config/calm-style` file, in the same directory as the [Calm toggle](#calm-preference-configcalm).
-Set it with `/calm style boat` or `/calm style lighthouse`.
+Set it with `/calm style boat`, `/calm style lighthouse`, or `/calm style santa`.
 Use `/calm status` to show whether Calm is on and which style is selected.
 A bare `/calm` still toggles Calm on or off; selecting a style does not toggle it.
 
@@ -198,7 +198,7 @@ Pi writes the selected value with a trailing newline and atomically replaces the
 
 Pi picks up the selection on the next working period, without switching an animation already in progress or requiring a restart.
 Claude Code does not read this setting.
-See [Working lighthouse](calm.md#working-lighthouse) for what the alternative looks like.
+See [Working lighthouse](calm.md#working-lighthouse) and [Working Santa](calm.md#working-santa) for what the alternatives look like.
 
 ## Pi bash timeout cap
 
