@@ -1,7 +1,7 @@
 // Pi Calm working widget, ANSI palette, and boat adapter.
 //
 // The harness-neutral boat sprite is a symlink into the Claude Code Calm mod.
-// The Pi-only lighthouse shares its swell and uses this same widget lifecycle.
+// The Pi-only lighthouse and Santa styles share its swell and widget lifecycle.
 // `.pi/extensions/fm-calm.ts` owns when the presentation is installed and removed,
 // and docs/calm.md owns the user-facing contract.
 //
@@ -30,15 +30,20 @@ import {
 
 export { CALM_WORKING_SHIP_TICK_MS, CALM_WORKING_SHIP_TICKS_PER_MOVE };
 
-// Standard ANSI foreground codes only: no theme lookup, bright variant, or 256/RGB.
-// Water is a single blue so the swell reads through glyph height alone; the boat is a
-// single yellow so its sail halves, mast, and hull never split into mismatched colors.
+type CalmWorkingColor = CalmWorkingShipColor | "light" | "tower" | "sleigh" | "reindeer" | "snow" | "mist" | "moon";
+// Standard ANSI foreground codes only: no theme lookup or 256/RGB colors.
 const ANSI_YELLOW = "\u001b[33m";
-const ANSI_FOREGROUND: Record<Exclude<CalmWorkingShipColor, "plain"> | "light" | "tower", string> = {
+const ANSI_WHITE = "\u001b[37m";
+const ANSI_FOREGROUND: Record<Exclude<CalmWorkingColor, "plain">, string> = {
   water: "\u001b[34m",
   boat: ANSI_YELLOW,
   light: ANSI_YELLOW,
-  tower: "\u001b[37m",
+  tower: ANSI_WHITE,
+  sleigh: "\u001b[31m",
+  reindeer: ANSI_YELLOW, // ANSI dark yellow is the terminal palette's brown/ochre.
+  snow: ANSI_WHITE,
+  mist: "\u001b[90m",
+  moon: "\u001b[93m",
 };
 // Restores the default foreground so color never bleeds into padding or later frames.
 const RESET = "\u001b[39m";
@@ -56,7 +61,7 @@ export type CalmWorkingAnimation = Pick<CalmWorkingShipSprite, "tick" | "restore
 };
 
 type CalmWorkingShipAnimation = Omit<CalmWorkingShipSprite, "frame"> & CalmWorkingAnimation;
-type CalmWorkingRun = CalmWorkingShipRun | { readonly color: "light" | "tower"; readonly text: string };
+export type CalmWorkingRun = Omit<CalmWorkingShipRun, "color"> & { readonly color: CalmWorkingColor };
 
 /** Paint standard ANSI colors with a foreground reset after each colored run. */
 export function paintCalmWorkingFrame(rows: readonly (readonly CalmWorkingRun[])[]): string[] {

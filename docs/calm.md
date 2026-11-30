@@ -68,6 +68,12 @@ A white lighthouse stands in place over the same blue swell while its yellow bea
 It fits in the same two rows and reduces to a single beacon set into the water at very narrow widths.
 Resizing keeps the sweep in phase, and the next working period using the lighthouse resumes from the last visible frame in that session.
 
+### Working Santa
+
+Choose `santa` in [Pi's Calm working style setting](configuration.md#pi-calm-working-style-configcalm-style) for a red sleigh and reindeer drifting over rolling clouds under a crescent moon.
+The sleigh follows the [boat's cadence](#boat-motion), with a small lift in its runner as it bobs over the clouds.
+It fits in the same two rows, reduces to a compact sleigh on very narrow terminals, and resumes from its last visible frame in the same Pi session.
+
 ### What Calm hides on Pi
 
 Calm hides these rows:
@@ -170,10 +176,11 @@ How Calm handles that shared slot depends on whether Calm was already on when th
 - `.pi/extensions/lib/fm-calm-pending-operational-layout.ts` owns the queued-row adapter and its session capability check.
 - `.pi/extensions/lib/fm-calm-working-ship.ts` owns the shared Pi widget, ANSI rendering, and the boat adapter to the sprite both harnesses share in `.claude/mods/firstmate-calm/lib/fm-calm-working-ship-sprite.ts`.
 - `.pi/extensions/lib/fm-calm-working-lighthouse.ts` owns the Pi-only lighthouse frames.
+- `.pi/extensions/lib/fm-calm-working-santa.ts` owns the Pi-only sleigh, clouds, and night sky.
 
 ### Pi regression entry points
 
-The Calm extension regression covers the saved style, default and invalid values, lighthouse motion and narrow rendering, resize, and freeze/resume.
+The Calm extension regression covers the saved style, default and invalid values, lighthouse and Santa motion, narrow rendering, resize, and freeze/resume.
 It also exercises the style command and widget in a real Pi terminal with a local provider fixture.
 
 ```sh

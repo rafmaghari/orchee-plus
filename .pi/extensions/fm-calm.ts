@@ -54,6 +54,7 @@ import {
   refreshCalmPendingOperationalRows,
 } from "./lib/fm-calm-pending-operational-layout.ts";
 import { createCalmWorkingLighthouseAnimation } from "./lib/fm-calm-working-lighthouse.ts";
+import { createCalmWorkingSantaAnimation } from "./lib/fm-calm-working-santa.ts";
 import {
   CALM_WORKING_SHIP_WIDGET_KEY,
   createCalmWorkingShipAnimation,
@@ -88,11 +89,12 @@ type RenderResult<TParams extends TSchema, TDetails, TState> = Parameters<
   NonNullable<ToolDefinition<TParams, TDetails, TState>["renderResult"]>
 >[0];
 
-type WorkingStyle = "boat" | "lighthouse";
+const WORKING_STYLES = ["boat", "lighthouse", "santa"] as const;
+type WorkingStyle = (typeof WORKING_STYLES)[number];
 const DEFAULT_WORKING_STYLE: WorkingStyle = "boat";
 
 function parseWorkingStyle(value: string): WorkingStyle | undefined {
-  return value === "boat" || value === "lighthouse" ? value : undefined;
+  return WORKING_STYLES.find((style) => style === value);
 }
 
 type StandardShellState = {
@@ -148,6 +150,7 @@ export default function (pi: ExtensionAPI) {
   const animations = {
     boat: createCalmWorkingShipAnimation(),
     lighthouse: createCalmWorkingLighthouseAnimation(),
+    santa: createCalmWorkingSantaAnimation(),
   };
 
   // Single owner of Calm's working-row presentation choice. The widget is only created
@@ -520,7 +523,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.registerCommand("calm", {
-    description: "Toggle Calm, show status, or set the working style (boat or lighthouse).",
+    description: `Toggle Calm, show status, or set the working style (${WORKING_STYLES.join(", ")}).`,
     handler: async (args, ctx) => {
       const [command, ...values] = args.trim().split(/\s+/);
       if ((command === "status" || command === "style") && values.length === 0) {
@@ -540,7 +543,7 @@ export default function (pi: ExtensionAPI) {
         return;
       }
       if (command === "style" || command === "status") {
-        ctx.ui.notify("Usage: /calm [status | style boat | style lighthouse]", "warning");
+        ctx.ui.notify(`Usage: /calm [status | style ${WORKING_STYLES.join(" | style ")}]`, "warning");
         return;
       }
       // Any other argument, including the retired "max", keeps the old toggle behavior.
