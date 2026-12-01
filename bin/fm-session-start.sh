@@ -49,7 +49,7 @@
 #   5. read-once contract - the do-not-re-read contract covering every source
 #                       represented by the two digests below.
 #   6. fleet digest   - a compact data/backlog.md identity/metadata listing,
-#                       every state/*.meta, a bounded state/*.status tail,
+#                       selected fields and the path of every state/*.meta, a bounded state/*.status tail,
 #                       the away posture (state/.afk-contract and the legacy
 #                       state/.afk daemon flag), and a cheap per-task
 #                       endpoint-liveness read, each bounded and crash-
@@ -145,10 +145,10 @@
 #   - `done` rows are never listed. Retained completion history belongs to the
 #     reporting surfaces (bin/fm-bearings-snapshot.sh, /ahoy), and at startup it
 #     is pure weight - 10 done rows cost 3.3KB in an observed main-home digest.
-#   - Every in-flight, held, and blocked row is listed IN FULL, with its
-#     hold_kind/hold_reason and blocked_by. Those are the rows AGENTS.md
-#     sections 7 and 10 make actionable at startup, so they are never bounded
-#     away.
+#   - Every in-flight and blocked row is listed in full. Held tasks are never
+#     bounded away: structured held rows show id, hold kind, reason and blocker,
+#     except when the same id already appears in the complete in-flight list.
+#     If structured parsing fails, the complete held listing is shown instead.
 #   - Only the plain queued (dispatchable-now) listing is bounded, by
 #     FM_SESSION_START_QUEUED_LIMIT, default 20. Anything it omits is disclosed
 #     with an exact remainder count and the command that shows the rest, so a
@@ -161,7 +161,7 @@
 # and hold_reason, never body. The groups are the tool's own filters
 # (`--state in_flight`, `--state held`, `--state queued --blocked`, and
 # `tasks-axi ready`), so this script never reimplements task state; the groups
-# can overlap, because an in-flight item that is also held appears under both.
+# can overlap; held items already present in the in-flight group are not repeated.
 # When manual mode is selected, or tasks-axi is unavailable or incompatible,
 # this script prints only backlog section headings and item title lines, so
 # title-line hold and blocked-by metadata remain visible while indented bodies
@@ -397,8 +397,9 @@ PRIMARY_HARNESS=$("$SCRIPT_DIR/fm-harness.sh" 2>/dev/null || printf unknown)
 if fm_tasks_axi_compatible; then TASKS_AXI_COMPATIBLE=1; else TASKS_AXI_COMPATIBLE=0; fi
 TASKS_AXI_CHECK_REASON=$(fm_tasks_axi_check_reason)
 
-STATUS_TAIL=${FM_SESSION_START_STATUS_TAIL:-5}
-case "$STATUS_TAIL" in ''|*[!0-9]*) STATUS_TAIL=5 ;; esac
+STATUS_TAIL=${FM_SESSION_START_STATUS_TAIL:-3}
+case "$STATUS_TAIL" in ''|*[!0-9]*) STATUS_TAIL=3 ;; esac
+STATUS_LINE_CAP=160
 QUEUED_LIMIT=${FM_SESSION_START_QUEUED_LIMIT:-20}
 case "$QUEUED_LIMIT" in ''|*[!0-9]*|0) QUEUED_LIMIT=20 ;; esac
 # One per-task endpoint read may never outlive this bound: a hung backend CLI
@@ -546,34 +547,152 @@ strip_axi_help() {
   awk '/^help\[/ { exit } { print }'
 }
 
-# Bound the dispatchable-now listing without rewriting the tool's own rendering:
-# `tasks-axi ready` rows are the indented lines under its ready[N]{...} header,
-# and every other line it prints (its count, its public-followup line) passes
-# through untouched. Whatever is cut is disclosed exactly.
+# Compact ready rows only after validating the entire structured output.
+# Unexpected tool output falls back to the original bounded rendering.
 print_ready_queued_bounded() {
-  local ready=$1
-  printf '%s\n' "$ready" | awk -v max="$QUEUED_LIMIT" '
-    /^help\[/ { exit }
-    /^ready\[/ { rows = 1; print; next }
-    rows && /^[[:space:]]/ {
-      total++
-      if (shown < max) { print; shown++ }
-      next
+  local ready=$1 compact
+  if compact=$(printf '%s\n' "$ready" | perl -MJSON::PP -e '
+use strict;
+use warnings;
+my $max = shift;
+my $json = JSON::PP->new->allow_nonref;
+my ($count, $declared, @names, @records, @other);
+while (my $line = <STDIN>) {
+  chomp $line;
+  last if $line =~ /^help\[/;
+  if ($line =~ /^count: (\d+)$/) {
+    die "duplicate count" if defined $declared;
+    $declared = $1;
+  } elsif ($line =~ /^ready\[(\d+)\]\{([^}]*)\}:$/) {
+    die "duplicate header" if defined $count;
+    $count = $1;
+    @names = split /,/, $2;
+    die "unexpected columns" unless join(",", sort @names) eq join(",", sort qw(id state kind repo title));
+  } elsif ($line =~ /^ready: 0 .+$/) {
+    die "duplicate header" if defined $count;
+    $count = 0;
+  } elsif ($line =~ /^  (.*)$/) {
+    die "row before header" unless defined $count;
+    my $row = $1;
+    my @fields;
+    while (length $row) {
+      $row =~ s/\A("(?:[^"\\]|\\.)*"|[^,]*)(,|\z)//s or die "bad row";
+      my ($field, $sep) = ($1, $2);
+      push @fields, $field =~ /^"/ ? $json->decode($field) : $field;
+      last if $sep eq "";
+      die "missing final field" unless length $row;
     }
-    { rows = 0; print }
-    END {
-      if (total > 0) {
-        printf "(shown %d of %d ready queued item(s))\n", shown, total
-        if (total > shown) {
-          printf "(%d more queued - bin/fm-tasks-axi.sh ready)\n", total - shown
+    die "wrong field count" unless @fields == @names;
+    my %record;
+    @record{@names} = @fields;
+    die "missing identity" unless defined $record{id} && length $record{id} && defined $record{title};
+    push @records, \%record;
+  } elsif ($line =~ /^ready_public_followups:/ || $line =~ /^\s*$/) {
+    push @other, $line;
+  } else {
+    die "unexpected output";
+  }
+}
+die "incomplete list" unless defined($count) && defined($declared) && $count == $declared && @records == $count;
+print "ready (id and abbreviated title; full task bodies available below):\n";
+my $shown = 0;
+for my $record (@records) {
+  last if $shown >= $max;
+  my $title = $record->{title};
+  $title =~ s/\n\.\.\. \(truncated, \d+ chars total - use show [^\n]* to see complete text\)\z/…/;
+  print "  ", $json->encode($record->{id}), " ", $json->encode($title), "\n";
+  $shown++;
+}
+print "$_\n" for @other;
+print "(shown $shown of $count ready queued item(s))\n" if $count;
+print "(", $count - $shown, " more queued - bin/fm-tasks-axi.sh ready)\n" if $count > $shown;
+' "$QUEUED_LIMIT" 2>/dev/null); then
+    printf '%s\n' "$compact"
+  else
+    printf 'Ready listing could not be compacted; showing bounded original.\n'
+    printf '%s\n' "$ready" | awk -v max="$QUEUED_LIMIT" '
+      /^help\[/ { exit }
+      /^ready\[/ { rows = 1; print; next }
+      rows && /^[[:space:]]/ { total++; if (shown < max) { print; shown++ }; next }
+      { rows = 0; print }
+      END { if (total > shown) printf "(%d more queued - bin/fm-tasks-axi.sh ready)\n", total - shown }
+    '
+  fi
+}
+
+# Render structured held rows without repeating titles or in-flight rows.
+# Parse the tool's TOON array conservatively; on any unexpected shape preserve
+# the full decoded held listing instead of risking a missing decision.
+print_held_compact() {
+  local in_flight=$1 held=$2 compact
+  if compact=$(printf '%s\0%s' "$in_flight" "$held" | perl -MJSON::PP -0777 -e '
+    use strict;
+    use warnings;
+    my $json = JSON::PP->new->allow_nonref;
+    my ($flight, $held) = split /\0/, <STDIN>, 2;
+    sub rows {
+      my ($text) = @_;
+      my @lines = split /\n/, $text;
+      my ($count, $declared, @names, @rows);
+      for my $line (@lines) {
+        last if $line =~ /^help\[/;
+        if ($line =~ /^count: (\d+)$/) {
+          die "duplicate count" if defined $declared;
+          $declared = $1;
+        } elsif ($line =~ /^tasks: 0 .+$/) {
+          die "duplicate header" if defined $count;
+          $count = 0;
+        } elsif ($line =~ /^tasks\[(\d+)\]\{([^}]*)\}:$/) {
+          die "duplicate header" if defined $count;
+          $count = $1;
+          @names = split /,/, $2;
+          die "unexpected columns" unless join(",", sort @names) eq
+            join(",", sort qw(id state kind repo title blocked_by hold_kind hold_reason));
+        } elsif ($line =~ /^  (.*)$/) {
+          die "row before header" unless defined $count;
+          my $row = $1;
+          my @fields;
+          while (length $row) {
+            $row =~ s/\A("(?:[^"\\]|\\.)*"|[^,]*)(,|\z)//s or die "bad row";
+            my ($field, $sep) = ($1, $2);
+            push @fields, $field =~ /^"/ ? $json->decode($field) : $field;
+            last if $sep eq "";
+            die "missing final field" unless length $row;
+          }
+          die "wrong field count" unless @fields == @names;
+          my %record;
+          @record{@names} = @fields;
+          die "missing fields" unless defined $record{id} && length $record{id}
+            && defined $record{hold_kind} && defined $record{hold_reason}
+            && defined $record{blocked_by};
+          push @rows, \%record;
+        } elsif ($line !~ /\A\s*\z/) {
+          die "unexpected output";
         }
       }
+      die "missing or incomplete rows" unless defined($count) && defined($declared)
+        && $declared == $count && @rows == $count;
+      return @rows;
     }
-  '
+    my @flight = rows($flight);
+    my @held = rows($held);
+    my %flight = map { $_->{id} => 1 } @flight;
+    for my $row (@held) {
+      next if $flight{$row->{id}};
+      print "  ", $json->encode($row->{id}), " hold_kind=", $json->encode($row->{hold_kind}),
+        " reason=", $json->encode($row->{hold_reason}),
+        " blocked_by=", $json->encode($row->{blocked_by}), "\n";
+    }
+  ' 2>/dev/null); then
+    if [ -n "$compact" ]; then printf '%s\n' "$compact"; else printf '(no additional held items)\n'; fi
+  else
+    printf 'Held listing could not be compacted; showing it in full.\n%s\n' "$held" | strip_axi_help
+    return 1
+  fi
 }
 
 print_backlog_tasks_axi_compact() {
-  local path=$1 in_flight held blocked ready err
+  local path=$1 in_flight held blocked ready err decoded_in_flight decoded_held raw_held
   if ! in_flight=$(tasks-axi list --file "$path" --state in_flight --fields "$BACKLOG_FIELDS" 2>&1); then
     err=$in_flight
   elif ! held=$(tasks-axi list --file "$path" --state held --fields "$BACKLOG_FIELDS" 2>&1); then
@@ -583,12 +702,18 @@ print_backlog_tasks_axi_compact() {
   elif ! ready=$(tasks-axi ready --file "$path" 2>&1); then
     err=$ready
   else
-    printf 'compact backlog listing (tasks-axi; done rows omitted; every in-flight, held, and blocked row shown in full; ready queued bounded to %s; task bodies omitted)\n' \
+    printf 'compact backlog listing (tasks-axi; done rows omitted; in-flight and blocked rows complete; held reasons complete; ready queued bounded to %s; task bodies omitted)\n' \
       "$QUEUED_LIMIT"
+    decoded_in_flight=$(printf '%s\n' "$in_flight" | fm_hold_reason_decode_stream)
     printf '\nin flight:\n'
-    printf '%s\n' "$in_flight" | fm_hold_reason_decode_stream | strip_axi_help
-    printf '\nheld (captain- or time-gated; an in-flight item that is also held appears in both groups):\n'
-    printf '%s\n' "$held" | fm_hold_reason_decode_stream | strip_axi_help
+    printf '%s\n' "$decoded_in_flight" | strip_axi_help
+    printf '\nheld (excluding items already shown in flight):\n'
+    if raw_held=$(print_held_compact "$in_flight" "$held"); then
+      decoded_held=$(printf '%s\n' "$held" | fm_hold_reason_decode_stream)
+      print_held_compact "$decoded_in_flight" "$decoded_held" || true
+    else
+      printf '%s\n' "$raw_held"
+    fi
     printf '\nblocked queued:\n'
     printf '%s\n' "$blocked" | fm_hold_reason_decode_stream | strip_axi_help
     printf '\nready queued (dispatchable now):\n'
@@ -624,13 +749,13 @@ print_backlog_compact() {
 print_status_tail() {
   local status=$1 line
   printf 'status tail (last %s line(s), each capped at %s characters, wake-EVENT history, not current state; full log: %s):\n' \
-    "$STATUS_TAIL" "$FM_LINE_CAP_DEFAULT" "$status"
+    "$STATUS_TAIL" "$STATUS_LINE_CAP" "$status"
   # A crewmate writes its own status lines, so their length is unbounded: one
   # observed line ran 865 characters. Cap each one the way the wake digest's
   # OPEN DECISIONS section does; the lede carries the state word and the key,
   # and the full log path above reaches the rest.
   while IFS= read -r line || [ -n "$line" ]; do
-    fm_cap_line "$line"
+    fm_cap_line "$line" "$STATUS_LINE_CAP"
   done < <(tail -n "$STATUS_TAIL" "$status")
 }
 
@@ -949,29 +1074,14 @@ fi
 stage read-once
 section "READ-ONCE CONTRACT"
 cat <<'EOF'
-Everything below is printed in full for this session start: every state/*.meta,
-a compact data/backlog.md listing, a bounded tail of every state/*.status,
-data/projects.md, data/secondmates.md, data/captain.md, data/captain-shared.md,
-and the selected learnings files within their startup memory allowance.
-Do NOT re-read any of them after reading this digest, and do NOT bulk-read
-data/backlog.md or state/*.status: re-reading everything defeats the entire
-point of this command.
-
-Go to a source directly only when:
-  - this digest flagged it ABSENT (then rebuild or create it per AGENTS.md),
-  - its contents looked unparseable or corrupt,
-  - an individual full status log is needed for older wake-event history, or a
-    status line was capped and its tail matters (each task's full log path is
-    printed with its tail),
-  - a full task body is needed (bin/fm-tasks-axi.sh show <id> --full, or data/backlog.md),
-  - a learnings trigger applies or budgeted learnings omitted material this turn needs,
-  - the backlog listing disclosed omitted queued items and this turn needs them,
-  - the NETWORK CHECKS section reported its checks still IN PROGRESS and this
-    turn needs their verdict (bin/fm-startup-network.sh report),
-  - or a STARTUP TRUNCATED banner named the stage that would have printed it, in
-    which case that stage's sources were never emitted and must be reconciled,
-  - or a context re-emit opened with a read cue because the
-    harness cut the digest short.
+This digest presents selected task metadata, a bounded tail of every state/*.status,
+a compact backlog, projects, secondmates, captain preferences, and budgeted learnings.
+Do NOT re-read any of them after reading this digest, or bulk-read backlog or status logs.
+Read a source when absent or corrupt, when omitted task metadata or older or capped status history matters,
+when a task body is needed (bin/fm-tasks-axi.sh show <id> --full or data/backlog.md),
+when a learning trigger or omitted material applies, or when omitted queued work is needed.
+If NETWORK CHECKS remain IN PROGRESS, use bin/fm-startup-network.sh report for their verdict.
+Reconcile stages named by a STARTUP TRUNCATED banner; read the full output if a re-emit says it was cut short.
 EOF
 
 # --- 6. fleet-state digest ---------------------------------------------
@@ -988,7 +1098,8 @@ for meta in "$STATE"/*.meta; do
   META_FOUND=1
   id=$(basename "$meta" .meta)
   printf '\n--- %s ---\n' "$id"
-  cat "$meta"
+  printf 'selected metadata (full record: %s):\n' "$meta"
+  awk '/^(window|branch|mode|model|pr)=/' "$meta"
 
   window=$(fm_meta_get "$meta" window)
   target=$(fm_backend_target_of_meta "$meta")

@@ -1,6 +1,6 @@
 ---
 name: ship-landing
-description: Load when a ship reports a PR or ready branch, when deciding or monitoring landing, and before task cleanup.
+description: Load at ship intake, when a ship reports a PR or ready branch, when deciding or monitoring landing, and before task cleanup.
 user-invocable: false
 metadata:
   internal: true
@@ -8,6 +8,30 @@ disable-model-invocation: true
 ---
 
 # Ship landing
+
+## Intake and delivery path
+
+Resolve every ship task's concrete delivery mode and `yolo` merge posture at intake.
+Pass the mode explicitly to the brief, and pass both values explicitly to the spawn and any scout promotion; each command refuses to guess the values it consumes.
+A current explicit captain instruction wins; otherwise the project's registry entry is the standing posture, and dropping below its rigor needs a reason you can state.
+Resolve the project's registered ship-branch prefix the same way, via `bin/fm-project-mode.sh --branch-prefix <project>`, and pass it explicitly to the brief, ship spawn, and scout promotion as `--branch-prefix` (default `fm/` needs no flag).
+For a ship task whose project is this firstmate repository, pass the project directory to the brief as `--project` and record any approved one-task contribution consent as `--upstream-consent <host>/<owner>/<repo>` on the brief, spawn, and promotion; `bin/fm-spawn.sh` refuses a publishing contract this home's role does not authorize.
+On a `no-mistakes-prod-only` project, classify the task's surface: internal-only tooling, automation, contributor or operator process, and release or submission work ships `direct-PR`, while product-facing, mixed, and uncertain work ships `no-mistakes`; never infer internal-only from file location or project name.
+An unregistered project or absent registry resolves to explicit `direct-PR` with yolo off; report the registration gap.
+Record the resulting mode, `yolo` merge posture, and the one-line reason for any deviation in the backlog item note.
+
+The selected delivery path owns its own rigor.
+When no-mistakes is selected, no-mistakes alone owns review, fixes, tests, documentation, push, PR, and CI; otherwise follow the faster path without adding an independent reviewer.
+Never hold work outside no-mistakes for a manual clean verdict, stack serial manual reviews, or infer authority for one from security, architecture, or risk alone.
+A separate review or audit is allowed only when explicitly requested or the authorized task is a knowledge-only review; one named question remains scoped to that question.
+If fast-path risk needs more rigor, escalate whether to use no-mistakes instead of inventing a manual gate.
+The path's worker, automated gates, and approval remain authoritative:
+
+- **no-mistakes** runs the full pipeline through a PR, then waits for the configured merge authority.
+- **direct-PR** opens GitHub PRs as drafts without the no-mistakes pipeline; honor the [pre-PR evidence policy](../../../docs/configuration.md#pre-pr-evidence) before authorizing publication and use the existing merge rail only once ready.
+- **local-only** has the worker stop with a clean ready branch, then waits for the configured merge authority before firstmate uses the guarded fast-forward merge path.
+
+## Review and landing
 
 When a worker reports pre-PR evidence, review the named artifacts and relay approval only for that exact committed head; follow the [evidence policy](../../../docs/configuration.md#pre-pr-evidence).
 When a GitHub direct-PR worker reports a paused draft, keep it out of merge monitoring and authorize marking it ready only when review can begin.
