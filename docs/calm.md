@@ -80,7 +80,7 @@ Calm hides these rows:
 
 - Collapsed thinking labels.
 - The mid-turn assistant working-note blocks governed by the [shared preservation rule](#shared-preservation-rule-for-assistant-text) above.
-- The shells for the Pi built-in tool names Calm owns.
+- The shells for the Pi built-in tool names Calm owns and the `codemode` call and result rows.
 - Firstmate-owned tool shells listed in the [Pi tool audit](calm-mode-feasibility.md#firstmate-pi-tool-audit).
 - Canonically classified Firstmate operational user rows.
 
@@ -108,7 +108,7 @@ Inputs held behind a running compaction stay there until Pi sends them after com
 ### What stays unchanged on Pi
 
 Outside Pi's same-name built-in override collision described in [Pi compatibility](#pi-compatibility) below, Calm changes presentation only.
-Calm's built-in wrappers preserve Pi's execution behavior.
+Calm's built-in wrappers and codemode renderer preserve Pi's execution behavior, including nested tool calls.
 Input delivery, ordering, model context, session storage, diagnostics, and `/export` and `/share` operation remain unchanged.
 Every hidden Firstmate input remains available to the model and in serialized session data and exported artifacts.
 Legacy operational custom messages remain in session data and Pi's sidebar tree; depending on the Pi version, the main HTML transcript either omits them or includes them as rows hidden by default.
@@ -124,7 +124,7 @@ These rows remain visible:
 - User-bash rows.
 - Skill and summary rows.
 - Generic status notices.
-- Other arbitrary custom-tool or extension rows.
+- Other arbitrary custom-tool or extension rows, except `codemode`.
 
 These are supported-API boundaries rather than hidden-content failures.
 
@@ -145,6 +145,13 @@ Keeping hidden queued inputs across Escape also needs members of Pi's live sessi
 Calm checks them for each session on its first queued-listing draw, before hiding anything.
 A session missing any of them keeps its queued rows and Escape exactly as stock, and shows one warning.
 In that case `tests/fm-calm-pi-queue-retention-live-e2e.test.sh` fails naming the installed Pi version.
+
+### Codemode rendering
+
+Calm uses Pi's `registerToolRenderer` resolver to collapse `codemode` without replacing its tool definition.
+A non-built-in extension that owns `codemode` keeps its own rendering, and Calm reports the collision.
+The resolver passes stock rendering through when Calm is off or during export; existing rows regain their presentation when Calm is toggled off.
+Pi versions without the resolver leave codemode visible and emit a diagnostic.
 
 ### Built-in tool override collisions
 

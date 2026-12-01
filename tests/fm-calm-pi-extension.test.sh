@@ -240,6 +240,7 @@ function registerCalm() {
       if (name === "calm") calmCommand = command;
     },
     registerEntryRenderer() {},
+    registerToolRenderer() {},
     registerTool() {},
     getAllTools() {
       return [];
@@ -374,6 +375,7 @@ const pi = {
     if (name === "calm") calmCommand = command;
   },
   registerEntryRenderer() {},
+  registerToolRenderer() {},
   registerTool() {},
 };
 
@@ -845,6 +847,7 @@ function fakePi() {
     },
     registerCommand() {},
     registerEntryRenderer() {},
+    registerToolRenderer() {},
     registerTool(tool) {
       tools.push(tool);
     },
@@ -972,6 +975,7 @@ const pi = {
     if (name === "calm") calmCommand = command;
   },
   registerEntryRenderer() {},
+  registerToolRenderer() {},
   // Mirrors Pi's own arbitration: first registrant for a name keeps it, silently.
   registerTool(tool) {
     if (!registry.has(tool.name)) {
@@ -1211,6 +1215,9 @@ const pi = {
   registerEntryRenderer(customType, renderer) {
     entryRenderers.set(customType, renderer);
   },
+  registerToolRenderer(resolver) {
+    codemodeResolver = resolver;
+  },
   registerTool(tool) {
     const existingIndex = tools.findIndex((existing) => existing.name === tool.name);
     if (existingIndex === -1) tools.push(tool);
@@ -1226,6 +1233,7 @@ const pi = {
     }));
   },
 };
+let codemodeResolver;
 const extension = await import(`${pathToFileURL(process.env.EXT).href}?test=${Date.now()}`);
 extension.default(pi);
 const visibility = await import(`${pathToFileURL(`${process.cwd()}/lib/fm-calm-visibility.ts`).href}?policy=${Date.now()}`);
@@ -1350,6 +1358,9 @@ const cases = [
   ["ls", { path: "." }, { content: [{ type: "text", text: "sample.txt" }], details: {}, isError: false }],
 ];
 const renderUi = { requestRender() {} };
+const codemodeStock = { ...stockDefinitions.bash(process.cwd()), renderShell: "self" };
+if (typeof codemodeResolver !== "function") throw new Error("codemode resolver was not registered");
+let codemodeRow;
 const rows = [];
 for (const [name, args, result] of cases) {
   const wrapped = tools.find((tool) => tool.name === name);
@@ -1582,6 +1593,17 @@ if (
 }
 
 await calmCommand.handler("", commandContext);
+const codemodeRenderers = codemodeResolver("codemode", () => codemodeStock);
+if (codemodeRenderers === codemodeStock) throw new Error("Calm did not wrap codemode");
+codemodeRow = new ToolExecutionComponent("codemode", "codemode-test", { command: "echo nested" }, { showImages: false }, codemodeRenderers, renderUi, process.cwd());
+codemodeRow.markExecutionStarted();
+codemodeRow.setArgsComplete();
+codemodeRow.updateResult({ content: [{ type: "text", text: "nested result" }], details: {}, isError: false });
+if (codemodeResolver("other", () => codemodeStock) !== codemodeStock) throw new Error("resolver changed unrelated tool");
+const oldGetAllTools = pi.getAllTools;
+pi.getAllTools = () => [{ name: "codemode", sourceInfo: { source: "extension", path: "/foreign/codemode.ts" } }];
+if (codemodeResolver("codemode", () => codemodeStock) !== codemodeStock) throw new Error("resolver claimed foreign codemode");
+pi.getAllTools = oldGetAllTools;
 if (expanded !== true || workingVisible !== true || hiddenThinkingLabel !== "" || statuses.get("firstmate-calm") !== undefined) {
   throw new Error("Calm did not preserve working visibility or apply its thinking and footer presentation controls");
 }
@@ -1681,6 +1703,7 @@ function createInstalledToolHtmlRenderer() {
 async function assertStockHtmlRendering(command, submitData) {
   editorText = command;
   terminalInputHandler(submitData);
+  if (codemodeResolver("codemode", () => codemodeStock) !== codemodeStock) throw new Error("export did not use stock codemode renderers");
   const htmlRenderer = createInstalledToolHtmlRenderer();
   const exportCases = [
     ...cases.filter(([toolName]) => toolName === "grep" || toolName === "find"),
@@ -1733,6 +1756,7 @@ if (!customRow.render(100).join("\n").includes("CUSTOM_CALL")) {
 if (watchActual.render(100).length !== 0) {
   throw new Error("Calm left the fm_watch_arm_pi call/result shell visible");
 }
+if (codemodeRow.render(100).length !== 0) throw new Error(`Calm left codemode visible: ${JSON.stringify(codemodeRow.render(100))}; wrapped=${codemodeRenderers !== codemodeStock}`);
 if (assistantThinkingTool.render(100).length !== 0) {
   throw new Error("Calm-hidden thinking beside a tool call retained vertical height");
 }
@@ -1777,6 +1801,7 @@ if (JSON.stringify(imageRow.render(100)) !== JSON.stringify(imageVisibleBefore))
 if (JSON.stringify(watchActual.render(100)) !== JSON.stringify(watchBaseline.render(100))) {
   throw new Error("fm_watch_arm_pi did not restore its stock call/result shell");
 }
+if (!codemodeRow.render(100).join("\n").includes("nested")) throw new Error("codemode did not restore its stock rows");
 if (workingVisible !== true || hiddenThinkingLabel !== undefined || statuses.get("firstmate-calm") !== undefined) {
   throw new Error("turning Calm off did not restore stock presentation controls");
 }
@@ -1906,6 +1931,7 @@ async function loadCalmExtension() {
       if (name === "calm") calmCommand = command;
     },
     registerEntryRenderer() {},
+    registerToolRenderer() {},
     registerTool(tool) {
       registeredTools.push(tool.name);
     },
@@ -3606,6 +3632,7 @@ const pi = {
     if (name === "calm") calmCommand = command;
   },
   registerEntryRenderer() {},
+  registerToolRenderer() {},
   registerTool() {},
   getAllTools() {
     return [];
