@@ -4,6 +4,7 @@ description: Load when a scout reports completion, presents a visual artifact fo
 user-invocable: false
 metadata:
   internal: true
+disable-model-invocation: true
 ---
 
 # Scout outcome and promotion

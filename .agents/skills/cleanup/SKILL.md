@@ -6,6 +6,7 @@ description: >-
 user-invocable: true
 metadata:
   internal: true
+disable-model-invocation: true
 ---
 
 # Cleanup

@@ -4,6 +4,7 @@ description: Load when the session-start digest reports unfinished checks, actio
 user-invocable: false
 metadata:
   internal: true
+disable-model-invocation: true
 ---
 
 # Session-start recovery

@@ -4,6 +4,7 @@ description: Load when locating, interpreting, or changing Firstmate home, confi
 user-invocable: false
 metadata:
   internal: true
+disable-model-invocation: true
 ---
 
 # Operational home layout

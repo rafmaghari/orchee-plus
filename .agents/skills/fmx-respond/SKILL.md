@@ -6,6 +6,7 @@ description: >-
 user-invocable: false
 metadata:
   internal: true
+disable-model-invocation: true
 ---
 
 # fmx-respond

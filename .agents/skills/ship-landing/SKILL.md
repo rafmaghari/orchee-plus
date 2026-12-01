@@ -4,6 +4,7 @@ description: Load when a ship reports a PR or ready branch, when deciding or mon
 user-invocable: false
 metadata:
   internal: true
+disable-model-invocation: true
 ---
 
 # Ship landing

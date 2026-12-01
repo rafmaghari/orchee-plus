@@ -5,6 +5,7 @@ description: >-
 user-invocable: false
 metadata:
   internal: true
+disable-model-invocation: true
 ---
 
 # Captain-hold lifecycle
