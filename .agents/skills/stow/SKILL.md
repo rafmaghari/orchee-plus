@@ -6,6 +6,7 @@ description: >-
 user-invocable: true
 metadata:
   internal: true
+disable-model-invocation: true
 ---
 
 <!-- maintainers: this is the firstmate-internal skill. The public, installer-facing counterpart lives at skills/stow/SKILL.md - deliberately a separate file with no shared code or environment branching. Keep them independent. -->

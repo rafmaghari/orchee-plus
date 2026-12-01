@@ -4,6 +4,7 @@ description: Load only when auditing or maintaining the complete agent-only skil
 user-invocable: false
 metadata:
   internal: true
+disable-model-invocation: true
 ---
 
 # Agent-only reference skills

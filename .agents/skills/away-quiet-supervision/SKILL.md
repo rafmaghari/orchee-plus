@@ -4,6 +4,7 @@ description: Load whenever /afk or /quiet is invoked, an away or quiet record ex
 user-invocable: false
 metadata:
   internal: true
+disable-model-invocation: true
 ---
 
 # Away and quiet supervision safety

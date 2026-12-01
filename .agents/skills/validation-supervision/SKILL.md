@@ -4,6 +4,7 @@ description: Load when a ship starts or already has an active no-mistakes valida
 user-invocable: false
 metadata:
   internal: true
+disable-model-invocation: true
 ---
 
 # Validation supervision
