@@ -93,6 +93,8 @@ It remains in the message, model context, session storage, and `/export` artifac
 
 The operational inputs Calm classifies remain ordinary user-role messages.
 Pi's transcript layout renders their complete rows at zero height.
+The primary watcher's wake is a typed `watcher` follow-up, so Calm hides its row without changing the readable wake or the model's drain instruction.
+With Calm off, Pi renders the wake and its `FIRSTMATE_OP` header as an ordinary user row.
 The session-start nudge remains on its existing non-displayed custom-message path.
 
 ### Queued Firstmate inputs on Pi
@@ -108,7 +110,7 @@ Inputs held behind a running compaction stay there until Pi sends them after com
 ### What stays unchanged on Pi
 
 Outside Pi's same-name built-in override collision described in [Pi compatibility](#pi-compatibility) below, Calm changes presentation only.
-Calm's built-in wrappers and codemode renderer preserve Pi's execution behavior, including nested tool calls.
+Calm preserves Pi's tool execution, including nested codemode calls and watcher re-arming.
 Input delivery, ordering, model context, session storage, diagnostics, and `/export` and `/share` operation remain unchanged.
 Every hidden Firstmate input remains available to the model and in serialized session data and exported artifacts.
 Legacy operational custom messages remain in session data and Pi's sidebar tree; depending on the Pi version, the main HTML transcript either omits them or includes them as rows hidden by default.
@@ -120,11 +122,11 @@ Pi's supported presentation API does not expose a global transcript filter.
 These rows remain visible:
 
 - Expanded reasoning and its reserved spacing.
-- Built-in tool images.
+- Tool images Pi displays outside the call and result rows.
 - User-bash rows.
 - Skill and summary rows.
 - Generic status notices.
-- Other arbitrary custom-tool or extension rows, except `codemode`.
+- Other arbitrary custom-tool or extension rows not listed under [what Calm hides](#what-calm-hides-on-pi).
 
 These are supported-API boundaries rather than hidden-content failures.
 
@@ -146,12 +148,14 @@ Calm checks them for each session on its first queued-listing draw, before hidin
 A session missing any of them keeps its queued rows and Escape exactly as stock, and shows one warning.
 In that case `tests/fm-calm-pi-queue-retention-live-e2e.test.sh` fails naming the installed Pi version.
 
-### Codemode rendering
+### Codemode and watcher tool rendering
 
-Calm uses Pi's `registerToolRenderer` resolver to collapse `codemode` without replacing its tool definition.
-A non-built-in extension that owns `codemode` keeps its own rendering, and Calm reports the collision.
-The resolver passes stock rendering through when Calm is off or during export; existing rows regain their presentation when Calm is toggled off.
-Pi versions without the resolver leave codemode visible and emit a diagnostic.
+Calm uses one Pi `registerToolRenderer` resolver to collapse the `codemode` script, nested call summaries, saved-image notices and text output, and the Firstmate `fm_watch_arm_pi` call and result.
+The resolver changes presentation without replacing either tool definition.
+A non-built-in extension that owns `codemode` keeps its own rendering, and Calm reports the collision without affecting the watcher tool.
+Expanding tool output does not reveal collapsed rows, and toggling Calm off restores ordinary rendering.
+Watcher tool rows already on screen respond to the first toggle; codemode rows built before Calm first turns on keep their original rendering.
+On Pi versions without the resolver, Calm reports that codemode rows will stay visible and the watcher tool retains its own Calm renderer.
 
 ### Built-in tool override collisions
 

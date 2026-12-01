@@ -92,6 +92,8 @@ type RenderResult<TParams extends TSchema, TDetails, TState> = Parameters<
 type CalmToolRenderers = Pick<ToolDefinition<any, any, any>, "renderShell" | "renderCall" | "renderResult">;
 type CalmToolRendererResolver = (name: string, next: () => CalmToolRenderers | undefined) => CalmToolRenderers | undefined;
 type ToolRendererApi = { registerToolRenderer?: (resolver: CalmToolRendererResolver) => void };
+const CODEMODE_TOOL_NAME = "codemode";
+const WATCH_ARM_TOOL_NAME = "fm_watch_arm_pi";
 
 const WORKING_STYLES = ["boat", "lighthouse", "santa"] as const;
 type WorkingStyle = (typeof WORKING_STYLES)[number];
@@ -390,44 +392,51 @@ export default function (pi: ExtensionAPI) {
   let builtInsRegistered = false;
   let rendererRegistered = false;
   let sessionStarted = false;
+  const rendererApi = pi as ExtensionAPI & ToolRendererApi;
   const codemodeOwner = (tools: ToolInfo[]): ToolInfo["sourceInfo"] | undefined => {
-    const owner = tools.find((tool) => tool.name === "codemode")?.sourceInfo;
+    const owner = tools.find((tool) => tool.name === CODEMODE_TOOL_NAME)?.sourceInfo;
     return owner && owner.source !== "builtin" && realpathOrSelf(owner.path) !== extensionRealFile ? owner : undefined;
   };
   const resolver: CalmToolRendererResolver = (name, next) => {
     const base = next();
-    if (name !== "codemode" || !base || (sessionStarted && !calmPresentationIsActive()) || exportRendering) return base;
-    try {
-      if (codemodeOwner(pi.getAllTools())) return base;
-    } catch {
-      // Ownership is unavailable during early restoration.
+    if (!base || exportRendering) return base;
+    if (name === CODEMODE_TOOL_NAME) {
+      if (!builtInsRegistered || (sessionStarted && !calmPresentationIsActive())) return base;
+      try {
+        if (codemodeOwner(pi.getAllTools())) return base;
+      } catch {
+        // Ownership is unavailable during early restoration.
+      }
+    } else if (name !== WATCH_ARM_TOOL_NAME) {
+      return base;
     }
     try {
       return createCalmRenderers<any, any, any>(name, base);
     } catch (error) {
-      console.error(`Firstmate Calm: codemode presentation unavailable, leaving it visible. ${String(error)}`);
+      console.error(`Firstmate Calm: ${name} presentation unavailable, leaving it visible. ${String(error)}`);
       return base;
     }
   };
-  function registerCodemodeRenderer(): void {
+  function registerInternalToolRenderer(): void {
     if (rendererRegistered) return;
     rendererRegistered = true;
-    const api = pi as ExtensionAPI & ToolRendererApi;
-    if (typeof api.registerToolRenderer !== "function") {
+    if (typeof rendererApi.registerToolRenderer !== "function") {
       console.error("Firstmate Calm: codemode presentation unavailable: Pi has no registerToolRenderer.");
       return;
     }
-    api.registerToolRenderer(resolver);
+    rendererApi.registerToolRenderer(resolver);
   }
 
-  // Gate on Calm already being on at load time. This must stay synchronous and
-  // unconditional here (see file header): a foreign-claim check is not reachable at
-  // this point, while deferral would make restored rows capture the wrong definition.
-  // A Calm-off session or reload registers nothing and creates no collision exposure.
+  // Gate built-in overrides on Calm already being on at load time. Registration
+  // must stay synchronous here so restored rows capture the wrapped definitions.
   if (loadCalmPreference()) {
     for (const tool of wrappedBuiltIns) pi.registerTool(tool);
     builtInsRegistered = true;
-    registerCodemodeRenderer();
+  }
+  // Unlike the built-in overrides, the resolver claims no definition. Install it
+  // before replay even with Calm off so existing Firstmate watcher rows toggle too.
+  if (builtInsRegistered || typeof rendererApi.registerToolRenderer === "function") {
+    registerInternalToolRenderer();
   }
 
   // Which of the 7 built-ins are currently owned by a different, non-builtin
@@ -446,7 +455,7 @@ export default function (pi: ExtensionAPI) {
       const owner = registered.find((info) => info.name === tool.name)?.sourceInfo;
       return owner !== undefined && owner.source !== "builtin" && realpathOrSelf(owner.path) !== extensionRealFile;
     }).map((tool) => tool.name);
-    if (codemodeOwner(registered)) names.push("codemode");
+    if (codemodeOwner(registered)) names.push(CODEMODE_TOOL_NAME);
     return names;
   }
 
@@ -462,7 +471,7 @@ export default function (pi: ExtensionAPI) {
       if (!contestedNames.has(tool.name)) pi.registerTool(tool);
     }
     builtInsRegistered = true;
-    registerCodemodeRenderer();
+    registerInternalToolRenderer();
     if (contested.length === 0) return;
     const names = contested.map((name) => `"${name}"`).join(", ");
     const plural = contested.length > 1;

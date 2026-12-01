@@ -152,21 +152,24 @@ test_pi_extension_reports_external_healthy_watcher() {
 printf 'watcher: healthy pid=1 (beacon 0s)\n'
 SH
   chmod +x "$repo/bin/fm-watch-arm.sh"
-  out=$(PLUGIN="$plugin" FM_HOME="$home" FM_ROOT_OVERRIDE="$repo" FM_WATCH_REARM_RETRY_BASE_MS=5 FM_WATCH_REARM_RETRY_MAX_MS=10 FM_WATCH_REARM_RETRY_LIMIT=2 node --input-type=module 2>&1 <<'EOF'
+  out=$(PLUGIN="$plugin" FM_HOME="$home" FM_ROOT_OVERRIDE="$repo" OPERATIONAL_INPUT="$repo/bin/fm-operational-input.sh" FM_WATCH_REARM_RETRY_BASE_MS=5 FM_WATCH_REARM_RETRY_MAX_MS=10 FM_WATCH_REARM_RETRY_LIMIT=2 node --input-type=module 2>&1 <<'EOF'
+import { spawnSync } from "node:child_process";
 import { writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
 let handler = null;
 let notification = "";
 let prompt = "";
+let delivery;
 const pi = {
   on() {},
   registerCommand(name, options) {
     if (name === "fm-watch-arm-pi") handler = options.handler;
   },
   registerTool() {},
-  sendUserMessage: async (message) => {
+  sendUserMessage: async (message, options) => {
     prompt = message;
+    delivery = options?.deliverAs;
   },
 };
 writeFileSync(`${process.env.FM_HOME}/state/.lock`, `${process.pid}\n`);
@@ -194,28 +197,26 @@ if (!notification.includes("started Pi extension arm child")) {
 for (let i = 0; i < 250 && !prompt; i += 1) {
   await new Promise((resolve) => setTimeout(resolve, 20));
 }
-if (!prompt.startsWith("\u2063FIRSTMATE_OP: v1 watcher: ")) {
-  console.error(`untyped operational follow-up: ${prompt}`);
-  process.exit(1);
+const protocol = (command) => spawnSync(process.env.OPERATIONAL_INPUT, [command], { input: prompt, encoding: "utf8" });
+const kind = protocol("kind");
+if (delivery !== "followUp" || kind.status !== 0 || kind.stdout.trim() !== "watcher") {
+  throw new Error(`Expected a typed watcher follow-up, got ${delivery}: ${prompt}`);
 }
-if (!prompt.includes("FIRSTMATE WATCHER WAKE")) {
-  console.error(`missing follow-up prompt: ${prompt}`);
-  process.exit(1);
-}
-if (!prompt.includes("external healthy watcher")) {
-  console.error(prompt);
-  process.exit(1);
-}
-if (!prompt.includes("watcher: healthy pid=1")) {
-  console.error(prompt);
-  process.exit(1);
+const body = protocol("body");
+for (const text of [
+  "FIRSTMATE WATCHER WAKE: ",
+  "external healthy watcher",
+  "watcher: healthy pid=1",
+  "Run bin/fm-wake-drain.sh first and handle the queued wake.",
+]) {
+  if (body.status !== 0 || !body.stdout.includes(text)) throw new Error(`Wake body lost ${text}: ${body.stdout}`);
 }
 EOF
 )
   status=$?
   expect_code 0 "$status" "Pi extension must surface an external healthy watcher as an owned-wake failure"
   [ -z "$out" ] || fail "Pi external-healthy test printed output: $out"
-  pass "Pi extension reports external healthy watcher output"
+  pass "Pi reports an external healthy watcher as a typed watcher follow-up with its readable wake and drain instruction"
 }
 
 test_pi_tool_returns_agent_tool_result() {

@@ -1216,7 +1216,8 @@ const pi = {
     entryRenderers.set(customType, renderer);
   },
   registerToolRenderer(resolver) {
-    codemodeResolver = resolver;
+    if (internalToolResolver) throw new Error("Calm registered a second tool renderer resolver");
+    internalToolResolver = resolver;
   },
   registerTool(tool) {
     const existingIndex = tools.findIndex((existing) => existing.name === tool.name);
@@ -1233,7 +1234,7 @@ const pi = {
     }));
   },
 };
-let codemodeResolver;
+let internalToolResolver;
 const extension = await import(`${pathToFileURL(process.env.EXT).href}?test=${Date.now()}`);
 extension.default(pi);
 const visibility = await import(`${pathToFileURL(`${process.cwd()}/lib/fm-calm-visibility.ts`).href}?policy=${Date.now()}`);
@@ -1359,7 +1360,7 @@ const cases = [
 ];
 const renderUi = { requestRender() {} };
 const codemodeStock = { ...stockDefinitions.bash(process.cwd()), renderShell: "self" };
-if (typeof codemodeResolver !== "function") throw new Error("codemode resolver was not registered");
+if (typeof internalToolResolver !== "function") throw new Error("internal tool resolver was not registered");
 let codemodeRow;
 const rows = [];
 for (const [name, args, result] of cases) {
@@ -1416,12 +1417,14 @@ const watchBaseline = new ToolExecutionComponent(
   renderUi,
   process.cwd(),
 );
+const resolvedWatchTool = internalToolResolver("fm_watch_arm_pi", () => watchTool);
+if (resolvedWatchTool === watchTool) throw new Error("Calm did not wrap the watcher renderer for later toggles");
 const watchActual = new ToolExecutionComponent(
   "fm_watch_arm_pi",
   "watch-actual",
   watchArgs,
   { showImages: false },
-  watchTool,
+  resolvedWatchTool,
   renderUi,
   process.cwd(),
 );
@@ -1563,6 +1566,7 @@ const commandContext = {
     setToolsExpanded(value) {
       expanded = value;
       for (const row of rows) row.actual.setExpanded(value);
+      codemodeRow?.setExpanded(value);
       watchActual.setExpanded(value);
       customRow.setExpanded(value);
       imageRow.setExpanded(value);
@@ -1574,6 +1578,9 @@ const commandContext = {
 };
 
 await handlers.get("session_start")[0]({ reason: "startup" }, commandContext);
+if (internalToolResolver("codemode", () => codemodeStock) !== codemodeStock) {
+  throw new Error("Calm-off codemode rows did not get the stock renderer");
+}
 if (workingVisible !== true || hiddenThinkingLabel !== undefined) {
   throw new Error("session start did not restore Pi's stock working and thinking presentation");
 }
@@ -1593,16 +1600,22 @@ if (
 }
 
 await calmCommand.handler("", commandContext);
-const codemodeRenderers = codemodeResolver("codemode", () => codemodeStock);
+const codemodeRenderers = internalToolResolver("codemode", () => codemodeStock);
 if (codemodeRenderers === codemodeStock) throw new Error("Calm did not wrap codemode");
-codemodeRow = new ToolExecutionComponent("codemode", "codemode-test", { command: "echo nested" }, { showImages: false }, codemodeRenderers, renderUi, process.cwd());
-codemodeRow.markExecutionStarted();
-codemodeRow.setArgsComplete();
-codemodeRow.updateResult({ content: [{ type: "text", text: "nested result" }], details: {}, isError: false });
-if (codemodeResolver("other", () => codemodeStock) !== codemodeStock) throw new Error("resolver changed unrelated tool");
+const makeCodemodeRow = (id, renderers) => {
+  const row = new ToolExecutionComponent("codemode", id, { command: "echo nested" }, { showImages: false }, renderers, renderUi, process.cwd());
+  row.markExecutionStarted();
+  row.setArgsComplete();
+  row.updateResult({ content: [{ type: "text", text: "nested result" }], details: {}, isError: false });
+  return row;
+};
+codemodeRow = makeCodemodeRow("codemode-test", codemodeRenderers);
+const codemodeBaseline = makeCodemodeRow("codemode-baseline", codemodeStock);
+if (internalToolResolver("other", () => codemodeStock) !== codemodeStock) throw new Error("resolver changed unrelated tool");
 const oldGetAllTools = pi.getAllTools;
 pi.getAllTools = () => [{ name: "codemode", sourceInfo: { source: "extension", path: "/foreign/codemode.ts" } }];
-if (codemodeResolver("codemode", () => codemodeStock) !== codemodeStock) throw new Error("resolver claimed foreign codemode");
+if (internalToolResolver("codemode", () => codemodeStock) !== codemodeStock) throw new Error("resolver claimed foreign codemode");
+if (internalToolResolver("fm_watch_arm_pi", () => watchTool) === watchTool) throw new Error("foreign codemode prevented watcher collapse");
 pi.getAllTools = oldGetAllTools;
 if (expanded !== true || workingVisible !== true || hiddenThinkingLabel !== "" || statuses.get("firstmate-calm") !== undefined) {
   throw new Error("Calm did not preserve working visibility or apply its thinking and footer presentation controls");
@@ -1703,7 +1716,8 @@ function createInstalledToolHtmlRenderer() {
 async function assertStockHtmlRendering(command, submitData) {
   editorText = command;
   terminalInputHandler(submitData);
-  if (codemodeResolver("codemode", () => codemodeStock) !== codemodeStock) throw new Error("export did not use stock codemode renderers");
+  if (internalToolResolver("codemode", () => codemodeStock) !== codemodeStock) throw new Error("export did not use stock codemode renderers");
+  if (internalToolResolver("fm_watch_arm_pi", () => watchTool) !== watchTool) throw new Error("export did not use stock watcher renderers");
   const htmlRenderer = createInstalledToolHtmlRenderer();
   const exportCases = [
     ...cases.filter(([toolName]) => toolName === "grep" || toolName === "find"),
@@ -1801,7 +1815,11 @@ if (JSON.stringify(imageRow.render(100)) !== JSON.stringify(imageVisibleBefore))
 if (JSON.stringify(watchActual.render(100)) !== JSON.stringify(watchBaseline.render(100))) {
   throw new Error("fm_watch_arm_pi did not restore its stock call/result shell");
 }
-if (!codemodeRow.render(100).join("\n").includes("nested")) throw new Error("codemode did not restore its stock rows");
+codemodeBaseline.setExpanded(expanded);
+if (!codemodeRow.render(100).join("\n").includes("nested") ||
+    JSON.stringify(codemodeRow.render(100)) !== JSON.stringify(codemodeBaseline.render(100))) {
+  throw new Error("codemode did not restore its stock rows");
+}
 if (workingVisible !== true || hiddenThinkingLabel !== undefined || statuses.get("firstmate-calm") !== undefined) {
   throw new Error("turning Calm off did not restore stock presentation controls");
 }
@@ -4368,8 +4386,17 @@ export default function (pi: ExtensionAPI): void {
         contextWindow: 4096,
         maxTokens: 128,
       },
+      {
+        id: "codemode-fixture",
+        name: "Calm native codemode fixture",
+        reasoning: false,
+        input: ["text"],
+        cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+        contextWindow: 4096,
+        maxTokens: 128,
+      },
     ],
-    streamSimple(model, _context, options) {
+    streamSimple(model, context, options) {
       const stream = createAssistantMessageEventStream();
       const output: AssistantMessage = {
         role: "assistant",
@@ -4397,6 +4424,28 @@ export default function (pi: ExtensionAPI): void {
           stream.end();
           return;
         }
+        if (model.id === "codemode-fixture" && context.messages.at(-1)?.role !== "toolResult") {
+          const toolCall = {
+            type: "toolCall" as const,
+            id: "calm_native_codemode",
+            name: "codemode",
+            arguments: { code: [
+              "// CALM_CODEMODE_SOURCE",
+              'await tools.read({ path: "codemode-input.txt" });',
+              'const result = await tools.bash({ command: "printf %s%s CALM_CODEMODE_RAW_ RESULT" });',
+              'image("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");',
+              "text(result.output);",
+            ].join("\n") },
+          };
+          stream.push({ type: "start", partial: output });
+          output.content.push(toolCall);
+          stream.push({ type: "toolcall_start", contentIndex: 0, partial: output });
+          stream.push({ type: "toolcall_end", contentIndex: 0, toolCall, partial: output });
+          output.stopReason = "toolUse";
+          stream.push({ type: "done", reason: "toolUse", message: output });
+          stream.end();
+          return;
+        }
         // Wake as soon as the run is aborted so Escape settles the turn promptly.
         await new Promise<void>((resolve) => {
           const timer = setTimeout(resolve, model.id === "delayed-boat" ? 90000 : 1500);
@@ -4419,7 +4468,7 @@ export default function (pi: ExtensionAPI): void {
         const block = { type: "text" as const, text: "" };
         output.content.push(block);
         stream.push({ type: "text_start", contentIndex: 0, partial: output });
-        block.text = "CALM_WORKING_E2E_RESPONSE";
+        block.text = model.id === "codemode-fixture" ? "CALM_CODEMODE_E2E_RESPONSE" : "CALM_WORKING_E2E_RESPONSE";
         stream.push({ type: "text_delta", contentIndex: 0, delta: block.text, partial: output });
         stream.push({ type: "text_end", contentIndex: 0, content: block.text, partial: output });
         stream.push({ type: "done", reason: "stop", message: output });
@@ -4429,6 +4478,19 @@ export default function (pi: ExtensionAPI): void {
     },
   });
 
+  pi.registerCommand("calm-codemode-e2e", {
+    description: "Execute a deterministic native codemode call.",
+    handler: async (_args, ctx) => {
+      if (!("registerToolRenderer" in pi) || typeof pi.registerToolRenderer !== "function") {
+        ctx.ui.notify("CALM_CODEMODE_E2E_RESOLVER_UNAVAILABLE", "info");
+        return;
+      }
+      const model = ctx.modelRegistry.find("calm-e2e", "codemode-fixture");
+      if (!model || !(await pi.setModel(model))) throw new Error("Could not select the codemode fixture model");
+      pi.setActiveTools([...new Set([...pi.getActiveTools(), "codemode"])]);
+      await pi.sendUserMessage("Run the codemode fixture.");
+    },
+  });
   pi.registerCommand("calm-diagnostic-e2e", {
     description: "Add the Calm transient diagnostic fixture.",
     handler: async (_args, ctx) => {
@@ -4481,6 +4543,7 @@ export default function (pi: ExtensionAPI): void {
 TS
   printf '%s\n' '{"tui.input.submit":"alt+s"}' >"$config/keybindings.json"
   printf '%s\n' '{"hideThinkingBlock":true}' >"$config/settings.json"
+  printf '%s\n' 'Codemode nested-read fixture' >"$project/codemode-input.txt"
   now=$(date -u +%Y-%m-%dT%H:%M:%S.000Z)
   cat >"$session_file" <<JSON
 {"type":"session","version":3,"id":"11111111-1111-4111-8111-111111111111","timestamp":"$now","cwd":"$project"}
@@ -5264,7 +5327,7 @@ JS
   tmux -L "$TMUX_SOCKET" kill-session -t "$TMUX_SESSION" 2>/dev/null || true
 
   tmux -L "$TMUX_SOCKET" new-session -d -s "$TMUX_SESSION" -x 180 -y 44 \
-    "cd '$project' && env FM_HOME='$home' PI_CODING_AGENT_DIR='$config' FM_OPERATIONAL_INPUT_SCRIPT='$OPERATIONAL_INPUT' PI_OFFLINE=1 pi $PI_TUI_MODE_ARGS --approve --no-skills --no-prompt-templates --no-context-files --session '$session_file'; rc=\$?; printf '\nPI_EXIT=%s\n' \"\$rc\"; sleep 30"
+    "cd '$project' && env FM_HOME='$home' PI_CODING_AGENT_DIR='$config' FM_OPERATIONAL_INPUT_SCRIPT='$OPERATIONAL_INPUT' TMPDIR='$TMP_ROOT' PI_OFFLINE=1 pi $PI_TUI_MODE_ARGS --approve --no-skills --no-prompt-templates --no-context-files --session '$session_file'; rc=\$?; printf '\nPI_EXIT=%s\n' \"\$rc\"; sleep 30"
   wait_for_text "$restarted_snapshot" "CALM_WORKING_E2E_RESPONSE" \
     || fail "Pi did not restore the persisted session after restart"
   assert_not_contains "$(cat "$restarted_snapshot")" "CALM_E2E_OUTPUT" "restart/resume reset Calm and restored a tool row"
@@ -5284,10 +5347,36 @@ JS
   assert_contains "$(cat "$restarted_snapshot")" "CALM_WORKING_E2E_RESPONSE" "restart/resume removed a genuine assistant response"
   [ "$(cat "$home/config/calm")" = on ] || fail "restart/resume changed the persisted active choice"
 
+  tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" -l "/calm-codemode-e2e"
+  tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" M-s
+  local codemode_snapshot="$TMP_ROOT/codemode.txt" codemode_marker codemode_tested=no
+  wait_for_text "$codemode_snapshot" 'CALM_CODEMODE_E2E_' \
+    || fail "Pi $version did not settle the native codemode call: $(cat "$codemode_snapshot")"
+  if grep -q 'CALM_CODEMODE_E2E_RESOLVER_UNAVAILABLE' "$codemode_snapshot"; then
+    printf 'skip: Pi %s lacks the codemode renderer resolver\n' "$version"
+  else
+    codemode_tested=yes
+    tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" C-o
+    wait_for_text "$codemode_snapshot" 'Tool output: expanded' \
+      || fail "Pi $version did not expand tool output during the Calm codemode check"
+    for codemode_marker in 'CALM_CODEMODE_SOURCE' '✓ read' '✓ bash' 'Image saved to' 'CALM_CODEMODE_RAW_RESULT'; do
+      assert_not_contains "$(cat "$codemode_snapshot")" "$codemode_marker" "Pi $version showed $codemode_marker in the expanded Calm transcript"
+    done
+  fi
+
   tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" -l "/calm"
   tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" M-s
-  wait_for_text "$resumed_restored_snapshot" "CALM_E2E_OUTPUT" \
-    || fail "/calm after restart did not restore ordinary transcript rows"
+  if [ "$codemode_tested" = yes ]; then
+    wait_for_text "$resumed_restored_snapshot" 'CALM_CODEMODE_RAW_RESULT' \
+      || fail "Pi $version did not restore codemode output when Calm turned off"
+    for codemode_marker in 'CALM_CODEMODE_SOURCE' '✓ read' '✓ bash' 'Image saved to' 'CALM_CODEMODE_RAW_RESULT'; do
+      assert_contains "$(cat "$resumed_restored_snapshot")" "$codemode_marker" "Pi $version did not restore $codemode_marker when Calm turned off"
+    done
+    pass "Pi $version Calm collapses the native codemode script, nested calls, saved-image notice and raw output even when expanded, and restores them when switched off"
+  else
+    wait_for_text "$resumed_restored_snapshot" "CALM_E2E_OUTPUT" \
+      || fail "/calm after restart did not restore ordinary transcript rows"
+  fi
   [ "$(cat "$home/config/calm")" = off ] || fail "/calm after restart did not persist the inactive choice"
   tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" -l "/quit"
   tmux -L "$TMUX_SOCKET" send-keys -t "$TMUX_SESSION" M-s
