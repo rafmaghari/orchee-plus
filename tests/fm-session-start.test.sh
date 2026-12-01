@@ -158,11 +158,19 @@ case "${1:-}" in
     ;;
   ready)
     require_file "$@"
+    if [ "${FAKE_TASKS_AXI_BAD_READY:-0}" = 1 ]; then
+      printf 'count: 1\nready[1]{id,state,kind,repo,title}:\n  malformed,row\n'
+      exit 0
+    fi
     printf 'count: %s\n' "$ready_count"
     printf 'ready[%s]{id,state,kind,repo,title}:\n' "$ready_count"
     i=1
     while [ "$i" -le "$ready_count" ]; do
-      printf '  ready-%s,queued,ship,firstmate,Ready item %s\n' "$i" "$i"
+      if [ "$i" -eq 3 ]; then
+        printf '%s\n' '  ready-3,queued,ship,firstmate,"Ready item 3\n... (truncated, 120 chars total - use show ready-3 --full to see complete text)"'
+      else
+        printf '  ready-%s,queued,ship,firstmate,Ready item %s\n' "$i" "$i"
+      fi
       i=$((i + 1))
     done
     printf 'ready_public_followups: 0 delivery-ready obligations\n'
@@ -1150,7 +1158,7 @@ EOF
     "the read-once contract lost its core instruction"
   assert_contains "$out" "Reconcile stages named by a STARTUP TRUNCATED banner" \
     "the read-once contract does not void itself for a stage that never ran"
-  assert_contains "$out" "when older or capped status history matters" \
+  assert_contains "$out" "older or capped status history matters" \
     "the contract lost its status-history exception"
   assert_contains "$out" "bin/fm-tasks-axi.sh show <id> --full" \
     "the contract lost its targeted task-body command"
@@ -1224,8 +1232,8 @@ EOF
 
   out=$(run_session_start "$home" "$root" "$fakebin:$BASE_PATH")
   assert_contains "$out" "working: step 7" "default status tail missing the most recent line"
-  assert_contains "$out" "working: step 3" "default status tail (5 lines) missing an expected recent line"
-  assert_not_contains "$out" "working: step 1" "default status tail (5 lines) leaked an older line"
+  assert_contains "$out" "working: step 5" "default status tail (3 lines) missing an expected recent line"
+  assert_not_contains "$out" "working: step 4" "default status tail (3 lines) leaked an older line"
   assert_contains "$out" "$home/state/task-a.status" "digest did not print the full status log path for a deeper read"
   assert_contains "$out" "a bounded tail of every state/*.status" "read-once contract does not distinguish bounded status tails"
 
@@ -1264,14 +1272,14 @@ EOF
   assert_contains "$out" "$lede" "the cap discarded the lede that carries the state word and decision key"
   assert_contains "$out" " [truncated]" "an over-long status line was not marked as truncated"
   assert_contains "$out" "working: short line kept whole" "the cap mangled a status line already under it"
-  assert_contains "$out" "each capped at 220 characters" "the status tail header does not disclose its per-line cap"
+  assert_contains "$out" "each capped at 160 characters" "the status tail header does not disclose its per-line cap"
   assert_contains "$out" "$home/state/task-cap.status" "a capped tail dropped the full log path that recovers the rest"
 
   # Nothing the tail emits may exceed the cap, and the padded line really was
   # long enough to exercise it.
   tail_section=$(printf '%s\n' "$out" | awk '/^status tail \(/ { flag = 1; next } flag && /^$/ { flag = 0 } flag')
   longest=$(printf '%s\n' "$tail_section" | awk '{ if (length($0) > max) max = length($0) } END { print max + 0 }')
-  [ "$longest" -le 220 ] || fail "a status tail line ran $longest characters past the 220-character cap"
+  [ "$longest" -le 160 ] || fail "a status tail line ran $longest characters past the 160-character cap"
   capped=$(printf '%s\n' "$tail_section" | grep -c ' \[truncated\]$')
   [ "$capped" -eq 1 ] || fail "expected exactly one truncated tail line, got $capped: $tail_section"
 
@@ -2088,7 +2096,7 @@ EOF
   make_fake_ps_claude "$fakebin"
   write_long_body_backlog "$home/data/backlog.md"
   mkdir -p "$home/projects/firstmate"
-  printf 'window=fm-sess:compact\nworktree=%s\nproject=firstmate\nkind=ship\n' "$home/projects/firstmate" \
+  printf 'window=fm-sess:compact\nbranch=feature\nmode=direct-PR\nmodel=example\npr=https://example.test/pr/1\nworktree=%s\nproject=firstmate\nkind=ship\ntasktmp=secret-fixture\n' "$home/projects/firstmate" \
     > "$home/state/compact-startup.meta"
   log="$home/tasks-axi.log"
 
@@ -2108,13 +2116,22 @@ EOF
     || fail "the held listing repeated an in-flight item"
   assert_contains "$out" 'blocked-followup,queued,scout,firstmate,Follow compact startup,compact-startup,"-","-"' \
     "tasks-axi compact listing omitted blocked-by metadata"
-  assert_contains "$out" "ready-3,queued,ship,firstmate,Ready item 3" \
+  assert_contains "$out" '"ready-3" "Ready item 3' \
     "tasks-axi compact listing omitted a dispatchable queued row inside the bound"
+  assert_not_contains "$out" 'use show ready-3 --full to see complete text' \
+    "ready title repeated its per-row truncation hint"
   assert_not_contains "$out" "OVERSIZED-BODY-LINE" "tasks-axi compact digest leaked an in-flight task body"
   assert_not_contains "$out" "QUEUED-BODY-LINE" "tasks-axi compact digest leaked a queued task body"
   assert_not_contains "$out" "DONE-ROW-LINE" "tasks-axi compact digest listed a done row at startup"
   assert_contains "$out" "--- compact-startup ---" "in-flight meta identity disappeared from startup recovery digest"
-  assert_contains "$out" "worktree=$home/projects/firstmate" "in-flight recovery worktree identity disappeared from startup digest"
+  assert_not_contains "$out" "worktree=$home/projects/firstmate" "digest printed omitted metadata"
+  assert_not_contains "$out" 'tasktmp=secret-fixture' 'digest printed transient metadata'
+  assert_contains "$out" 'branch=feature' 'digest omitted the branch'
+  assert_contains "$out" 'mode=direct-PR' 'digest omitted the delivery mode'
+  assert_contains "$out" 'model=example' 'digest omitted the model'
+  assert_contains "$out" 'pr=https://example.test/pr/1' 'digest omitted the review URL'
+  assert_contains "$out" "selected metadata (full record: $home/state/compact-startup.meta)" \
+    "digest omitted the pointer to the full metadata record"
   assert_contains "$out" "Full task bodies remain available on demand: bin/fm-tasks-axi.sh show <id> --full" \
     "compact digest omitted the full-body lookup pointer"
   assert_contains "$out" "ready_public_followups: 0 delivery-ready obligations" \
@@ -2136,6 +2153,24 @@ EOF
     "session start did not ask tasks-axi for the dispatchable queued set"
 
   pass "compatible tasks-axi backlog rendering drops done rows and keeps every in-flight, held, and blocked row"
+}
+
+test_ready_compaction_falls_back_on_unexpected_rows() {
+  local rec root home fakebin out
+  rec=$(new_world bad-ready)
+  IFS='|' read -r root home fakebin <<EOF
+$rec
+EOF
+  make_fake_toolchain "$fakebin"
+  make_fake_ps_claude "$fakebin"
+  make_fake_tasks_axi_compact "$fakebin"
+  write_long_body_backlog "$home/data/backlog.md"
+
+  out=$(FAKE_TASKS_AXI_BAD_READY=1 run_session_start "$home" "$root" "$fakebin:$BASE_PATH")
+  assert_contains "$out" 'Ready listing could not be compacted; showing bounded original.' \
+    'unexpected ready row did not trigger fallback'
+  assert_contains "$out" '  malformed,row' 'fallback hid the unexpected ready row'
+  pass 'unexpected ready rows fall back to the bounded original listing'
 }
 
 test_held_compaction_falls_back_on_unexpected_rows() {
@@ -2174,9 +2209,9 @@ EOF
   out=$(FM_FAKE_TASKS_AXI_READY=7 FM_SESSION_START_QUEUED_LIMIT=3 \
     run_session_start "$home" "$root" "$fakebin:$BASE_PATH")
 
-  assert_contains "$out" "ready-3,queued,ship,firstmate,Ready item 3" \
+  assert_contains "$out" '"ready-3" "Ready item 3' \
     "the queued bound dropped a row inside its own limit"
-  assert_not_contains "$out" "ready-4,queued" "the queued bound did not actually bound the ready listing"
+  assert_not_contains "$out" '"ready-4"' "the queued bound did not actually bound the ready listing"
   assert_contains "$out" "(shown 3 of 7 ready queued item(s))" \
     "the bounded queued listing did not report what it showed"
   assert_contains "$out" "(4 more queued - bin/fm-tasks-axi.sh ready)" \
@@ -3234,6 +3269,7 @@ test_read_once_contract_is_stated_once_before_its_subject
 test_backlog_compact_tasks_axi_omits_bodies_and_keeps_metadata
 test_backlog_queued_bound_discloses_its_remainder
 test_held_compaction_falls_back_on_unexpected_rows
+test_ready_compaction_falls_back_on_unexpected_rows
 test_herdr_backend_diagnostics_follow_real_session_start
 test_session_start_relaunches_missing_pi_secondmate
 test_deferred_relaunch_is_always_reported

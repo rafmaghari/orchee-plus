@@ -7,8 +7,8 @@
 # per-task status tails (bin/fm-session-start.sh) render the same kind of
 # content - an agent-written status line, which AGENTS.md section 8 treats as a
 # wake EVENT rather than current state - into a size-bounded view. An agent
-# reading both must recognize one truncation marker, and the two caps must not
-# drift apart, so the cut and its marker live here.
+# reading both must recognize one truncation marker, so the cut and its marker
+# live here; each caller selects its own bound.
 #
 # Callers keep their own composite policy: fm-wake-drain.sh still owns the
 # OPEN DECISIONS global byte cap and its "N more omitted" disclosure, and

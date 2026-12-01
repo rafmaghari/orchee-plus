@@ -49,7 +49,7 @@
 #   5. read-once contract - the do-not-re-read contract covering every source
 #                       represented by the two digests below.
 #   6. fleet digest   - a compact data/backlog.md identity/metadata listing,
-#                       every state/*.meta, a bounded state/*.status tail,
+#                       selected fields and the path of every state/*.meta, a bounded state/*.status tail,
 #                       the away posture (state/.afk-contract and the legacy
 #                       state/.afk daemon flag), and a cheap per-task
 #                       endpoint-liveness read, each bounded and crash-
@@ -397,8 +397,9 @@ PRIMARY_HARNESS=$("$SCRIPT_DIR/fm-harness.sh" 2>/dev/null || printf unknown)
 if fm_tasks_axi_compatible; then TASKS_AXI_COMPATIBLE=1; else TASKS_AXI_COMPATIBLE=0; fi
 TASKS_AXI_CHECK_REASON=$(fm_tasks_axi_check_reason)
 
-STATUS_TAIL=${FM_SESSION_START_STATUS_TAIL:-5}
-case "$STATUS_TAIL" in ''|*[!0-9]*) STATUS_TAIL=5 ;; esac
+STATUS_TAIL=${FM_SESSION_START_STATUS_TAIL:-3}
+case "$STATUS_TAIL" in ''|*[!0-9]*) STATUS_TAIL=3 ;; esac
+STATUS_LINE_CAP=160
 QUEUED_LIMIT=${FM_SESSION_START_QUEUED_LIMIT:-20}
 case "$QUEUED_LIMIT" in ''|*[!0-9]*|0) QUEUED_LIMIT=20 ;; esac
 # One per-task endpoint read may never outlive this bound: a hung backend CLI
@@ -546,30 +547,77 @@ strip_axi_help() {
   awk '/^help\[/ { exit } { print }'
 }
 
-# Bound the dispatchable-now listing without rewriting the tool's own rendering:
-# `tasks-axi ready` rows are the indented lines under its ready[N]{...} header,
-# and every other line it prints (its count, its public-followup line) passes
-# through untouched. Whatever is cut is disclosed exactly.
+# Compact ready rows only after validating the entire structured output.
+# Unexpected tool output falls back to the original bounded rendering.
 print_ready_queued_bounded() {
-  local ready=$1
-  printf '%s\n' "$ready" | awk -v max="$QUEUED_LIMIT" '
-    /^help\[/ { exit }
-    /^ready\[/ { rows = 1; print; next }
-    rows && /^[[:space:]]/ {
-      total++
-      if (shown < max) { print; shown++ }
-      next
+  local ready=$1 compact
+  if compact=$(printf '%s\n' "$ready" | perl -MJSON::PP -e '
+use strict;
+use warnings;
+my $max = shift;
+my $json = JSON::PP->new->allow_nonref;
+my ($count, $declared, @names, @records, @other);
+while (my $line = <STDIN>) {
+  chomp $line;
+  last if $line =~ /^help\[/;
+  if ($line =~ /^count: (\d+)$/) {
+    die "duplicate count" if defined $declared;
+    $declared = $1;
+  } elsif ($line =~ /^ready\[(\d+)\]\{([^}]*)\}:$/) {
+    die "duplicate header" if defined $count;
+    $count = $1;
+    @names = split /,/, $2;
+    die "unexpected columns" unless join(",", sort @names) eq join(",", sort qw(id state kind repo title));
+  } elsif ($line =~ /^ready: 0 .+$/) {
+    die "duplicate header" if defined $count;
+    $count = 0;
+  } elsif ($line =~ /^  (.*)$/) {
+    die "row before header" unless defined $count;
+    my $row = $1;
+    my @fields;
+    while (length $row) {
+      $row =~ s/\A("(?:[^"\\]|\\.)*"|[^,]*)(,|\z)//s or die "bad row";
+      my ($field, $sep) = ($1, $2);
+      push @fields, $field =~ /^"/ ? $json->decode($field) : $field;
+      last if $sep eq "";
+      die "missing final field" unless length $row;
     }
-    { rows = 0; print }
-    END {
-      if (total > 0) {
-        printf "(shown %d of %d ready queued item(s))\n", shown, total
-        if (total > shown) {
-          printf "(%d more queued - bin/fm-tasks-axi.sh ready)\n", total - shown
-        }
-      }
-    }
-  '
+    die "wrong field count" unless @fields == @names;
+    my %record;
+    @record{@names} = @fields;
+    die "missing identity" unless defined $record{id} && length $record{id} && defined $record{title};
+    push @records, \%record;
+  } elsif ($line =~ /^ready_public_followups:/ || $line =~ /^\s*$/) {
+    push @other, $line;
+  } else {
+    die "unexpected output";
+  }
+}
+die "incomplete list" unless defined($count) && defined($declared) && $count == $declared && @records == $count;
+print "ready (id and abbreviated title; full task bodies available below):\n";
+my $shown = 0;
+for my $record (@records) {
+  last if $shown >= $max;
+  my $title = $record->{title};
+  $title =~ s/\n\.\.\. \(truncated, \d+ chars total - use show [^\n]* to see complete text\)\z/…/;
+  print "  ", $json->encode($record->{id}), " ", $json->encode($title), "\n";
+  $shown++;
+}
+print "$_\n" for @other;
+print "(shown $shown of $count ready queued item(s))\n" if $count;
+print "(", $count - $shown, " more queued - bin/fm-tasks-axi.sh ready)\n" if $count > $shown;
+' "$QUEUED_LIMIT" 2>/dev/null); then
+    printf '%s\n' "$compact"
+  else
+    printf 'Ready listing could not be compacted; showing bounded original.\n'
+    printf '%s\n' "$ready" | awk -v max="$QUEUED_LIMIT" '
+      /^help\[/ { exit }
+      /^ready\[/ { rows = 1; print; next }
+      rows && /^[[:space:]]/ { total++; if (shown < max) { print; shown++ }; next }
+      { rows = 0; print }
+      END { if (total > shown) printf "(%d more queued - bin/fm-tasks-axi.sh ready)\n", total - shown }
+    '
+  fi
 }
 
 # Render structured held rows without repeating titles or in-flight rows.
@@ -701,13 +749,13 @@ print_backlog_compact() {
 print_status_tail() {
   local status=$1 line
   printf 'status tail (last %s line(s), each capped at %s characters, wake-EVENT history, not current state; full log: %s):\n' \
-    "$STATUS_TAIL" "$FM_LINE_CAP_DEFAULT" "$status"
+    "$STATUS_TAIL" "$STATUS_LINE_CAP" "$status"
   # A crewmate writes its own status lines, so their length is unbounded: one
   # observed line ran 865 characters. Cap each one the way the wake digest's
   # OPEN DECISIONS section does; the lede carries the state word and the key,
   # and the full log path above reaches the rest.
   while IFS= read -r line || [ -n "$line" ]; do
-    fm_cap_line "$line"
+    fm_cap_line "$line" "$STATUS_LINE_CAP"
   done < <(tail -n "$STATUS_TAIL" "$status")
 }
 
@@ -1026,10 +1074,10 @@ fi
 stage read-once
 section "READ-ONCE CONTRACT"
 cat <<'EOF'
-This digest presents every task's metadata, a bounded tail of every state/*.status,
+This digest presents selected task metadata, a bounded tail of every state/*.status,
 a compact backlog, projects, secondmates, captain preferences, and budgeted learnings.
 Do NOT re-read any of them after reading this digest, or bulk-read backlog or status logs.
-Read a source when absent or corrupt, when older or capped status history matters,
+Read a source when absent or corrupt, when omitted task metadata or older or capped status history matters,
 when a task body is needed (bin/fm-tasks-axi.sh show <id> --full or data/backlog.md),
 when a learning trigger or omitted material applies, or when omitted queued work is needed.
 If NETWORK CHECKS remain IN PROGRESS, use bin/fm-startup-network.sh report for their verdict.
@@ -1050,7 +1098,8 @@ for meta in "$STATE"/*.meta; do
   META_FOUND=1
   id=$(basename "$meta" .meta)
   printf '\n--- %s ---\n' "$id"
-  cat "$meta"
+  printf 'selected metadata (full record: %s):\n' "$meta"
+  awk '/^(window|branch|mode|model|pr)=/' "$meta"
 
   window=$(fm_meta_get "$meta" window)
   target=$(fm_backend_target_of_meta "$meta")
