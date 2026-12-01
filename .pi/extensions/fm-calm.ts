@@ -89,6 +89,12 @@ type RenderResult<TParams extends TSchema, TDetails, TState> = Parameters<
   NonNullable<ToolDefinition<TParams, TDetails, TState>["renderResult"]>
 >[0];
 
+type CalmToolRenderers = Pick<ToolDefinition<any, any, any>, "renderShell" | "renderCall" | "renderResult">;
+type CalmToolRendererResolver = (name: string, next: () => CalmToolRenderers | undefined) => CalmToolRenderers | undefined;
+type ToolRendererApi = { registerToolRenderer?: (resolver: CalmToolRendererResolver) => void };
+const CODEMODE_TOOL_NAME = "codemode";
+const WATCH_ARM_TOOL_NAME = "fm_watch_arm_pi";
+
 const WORKING_STYLES = ["boat", "lighthouse", "santa"] as const;
 type WorkingStyle = (typeof WORKING_STYLES)[number];
 const DEFAULT_WORKING_STYLE: WorkingStyle = "boat";
@@ -258,27 +264,17 @@ export default function (pi: ExtensionAPI) {
     for (const invalidate of calmToolRowRepaints.values()) invalidate();
   };
 
-  function wrapBuiltIn<TParams extends TSchema, TDetails, TState>(
-    factory: DefinitionFactory<TParams, TDetails, TState>,
-  ): ToolDefinition<TParams, TDetails, TState> {
-    const definitions = new Map<string, ToolDefinition<TParams, TDetails, TState>>();
-    const definitionFor = (cwd: string): ToolDefinition<TParams, TDetails, TState> => {
-      let definition = definitions.get(cwd);
-      if (!definition) {
-        definition = factory(cwd);
-        definitions.set(cwd, definition);
-      }
-      return definition;
-    };
-
-    const original = definitionFor(process.cwd());
+  function createCalmRenderers<TParams extends TSchema, TDetails, TState>(
+    name: string,
+    original: Pick<ToolDefinition<TParams, TDetails, TState>, "renderShell" | "renderCall" | "renderResult">,
+  ): Pick<ToolDefinition<TParams, TDetails, TState>, "renderShell" | "renderCall" | "renderResult"> {
     const originalRenderCall = original.renderCall;
     const originalRenderResult = original.renderResult;
     const originalSelfShell = original.renderShell === "self";
     const standardShells = new WeakMap<object, StandardShellState>();
 
     if (!originalRenderCall || !originalRenderResult) {
-      throw new Error(`Firstmate calm mode requires both render slots for Pi built-in tool ${original.name}`);
+      throw new Error(`Firstmate calm mode requires both render slots for Pi tool ${name}`);
     }
 
     const shellStateFor = (
@@ -313,12 +309,7 @@ export default function (pi: ExtensionAPI) {
     };
 
     return {
-      ...original,
       renderShell: "self",
-
-      async execute(toolCallId, params, signal, onUpdate, ctx) {
-        return definitionFor(ctx.cwd).execute(toolCallId, params, signal, onUpdate, ctx);
-      },
 
       renderCall(
         args: RenderArgs<TParams, TDetails, TState>,
@@ -360,6 +351,28 @@ export default function (pi: ExtensionAPI) {
     };
   }
 
+  function wrapBuiltIn<TParams extends TSchema, TDetails, TState>(
+    factory: DefinitionFactory<TParams, TDetails, TState>,
+  ): ToolDefinition<TParams, TDetails, TState> {
+    const definitions = new Map<string, ToolDefinition<TParams, TDetails, TState>>();
+    const definitionFor = (cwd: string): ToolDefinition<TParams, TDetails, TState> => {
+      let definition = definitions.get(cwd);
+      if (!definition) {
+        definition = factory(cwd);
+        definitions.set(cwd, definition);
+      }
+      return definition;
+    };
+    const original = definitionFor(process.cwd());
+    return {
+      ...original,
+      ...createCalmRenderers(original.name, original),
+      async execute(toolCallId, params, signal, onUpdate, ctx) {
+        return definitionFor(ctx.cwd).execute(toolCallId, params, signal, onUpdate, ctx);
+      },
+    };
+  }
+
   // Each wrapBuiltIn() call below has its own concrete TParams/TDetails/TState; the
   // array holding all seven has no single sound instantiation, so it is typed the same
   // way Pi's own ToolDefinition consumers erase this (any, any, any).
@@ -377,20 +390,59 @@ export default function (pi: ExtensionAPI) {
   // either all seven synchronously at load, or only the uncontested subset during
   // first activation.
   let builtInsRegistered = false;
+  let rendererRegistered = false;
+  let sessionStarted = false;
+  const rendererApi = pi as ExtensionAPI & ToolRendererApi;
+  const codemodeOwner = (tools: ToolInfo[]): ToolInfo["sourceInfo"] | undefined => {
+    const owner = tools.find((tool) => tool.name === CODEMODE_TOOL_NAME)?.sourceInfo;
+    return owner && owner.source !== "builtin" && realpathOrSelf(owner.path) !== extensionRealFile ? owner : undefined;
+  };
+  const resolver: CalmToolRendererResolver = (name, next) => {
+    const base = next();
+    if (!base || exportRendering) return base;
+    if (name === CODEMODE_TOOL_NAME) {
+      if (!builtInsRegistered || (sessionStarted && !calmPresentationIsActive())) return base;
+      try {
+        if (codemodeOwner(pi.getAllTools())) return base;
+      } catch {
+        // Ownership is unavailable during early restoration.
+      }
+    } else if (name !== WATCH_ARM_TOOL_NAME) {
+      return base;
+    }
+    try {
+      return createCalmRenderers<any, any, any>(name, base);
+    } catch (error) {
+      console.error(`Firstmate Calm: ${name} presentation unavailable, leaving it visible. ${String(error)}`);
+      return base;
+    }
+  };
+  function registerInternalToolRenderer(): void {
+    if (rendererRegistered) return;
+    rendererRegistered = true;
+    if (typeof rendererApi.registerToolRenderer !== "function") {
+      console.error("Firstmate Calm: codemode presentation unavailable: Pi has no registerToolRenderer.");
+      return;
+    }
+    rendererApi.registerToolRenderer(resolver);
+  }
 
-  // Gate on Calm already being on at load time. This must stay synchronous and
-  // unconditional here (see file header): a foreign-claim check is not reachable at
-  // this point, while deferral would make restored rows capture the wrong definition.
-  // A Calm-off session or reload registers nothing and creates no collision exposure.
+  // Gate built-in overrides on Calm already being on at load time. Registration
+  // must stay synchronous here so restored rows capture the wrapped definitions.
   if (loadCalmPreference()) {
     for (const tool of wrappedBuiltIns) pi.registerTool(tool);
     builtInsRegistered = true;
+  }
+  // Unlike the built-in overrides, the resolver claims no definition. Install it
+  // before replay even with Calm off so existing Firstmate watcher rows toggle too.
+  if (builtInsRegistered || typeof rendererApi.registerToolRenderer === "function") {
+    registerInternalToolRenderer();
   }
 
   // Which of the 7 built-ins are currently owned by a different, non-builtin
   // extension. Only safe to call once every extension has finished loading (see file
   // header); never call this during the factory's own synchronous execution above.
-  function contestedBuiltIns(): ToolDefinition<any, any, any>[] {
+  function contestedTools(): string[] {
     let registered: ToolInfo[];
     try {
       registered = pi.getAllTools();
@@ -399,10 +451,12 @@ export default function (pi: ExtensionAPI) {
       console.error(`Firstmate Calm: built-in ownership check unavailable, claiming every built-in unconditionally. ${reason}`);
       return [];
     }
-    return wrappedBuiltIns.filter((tool) => {
+    const names = wrappedBuiltIns.filter((tool) => {
       const owner = registered.find((info) => info.name === tool.name)?.sourceInfo;
       return owner !== undefined && owner.source !== "builtin" && realpathOrSelf(owner.path) !== extensionRealFile;
-    });
+    }).map((tool) => tool.name);
+    if (codemodeOwner(registered)) names.push(CODEMODE_TOOL_NAME);
+    return names;
   }
 
   // The first time Calm turns on in a session that started off, claim every
@@ -411,21 +465,22 @@ export default function (pi: ExtensionAPI) {
   // presentation does not apply to it.
   function activateBuiltInsIfNeeded(ui: ExtensionUIContext): void {
     if (builtInsRegistered) return;
-    const contested = contestedBuiltIns();
-    const contestedNames = new Set(contested.map((tool) => tool.name));
+    const contested = contestedTools();
+    const contestedNames = new Set(contested);
     for (const tool of wrappedBuiltIns) {
       if (!contestedNames.has(tool.name)) pi.registerTool(tool);
     }
     builtInsRegistered = true;
+    registerInternalToolRenderer();
     if (contested.length === 0) return;
-    const names = contested.map((tool) => `"${tool.name}"`).join(", ");
+    const names = contested.map((name) => `"${name}"`).join(", ");
     const plural = contested.length > 1;
     ui.notify(
       `Firstmate Calm: the ${names} built-in tool${plural ? "s are" : " is"} already provided by another extension, so Calm may not fully function for ${plural ? "them" : "it"} this session.`,
       "warning",
     );
-    for (const tool of contested) {
-      console.error(`Firstmate Calm: skipped claiming built-in "${tool.name}" because another extension already owns it.`);
+    for (const name of contested) {
+      console.error(`Firstmate Calm: skipped claiming built-in "${name}" because another extension already owns it.`);
     }
   }
 
@@ -445,6 +500,10 @@ export default function (pi: ExtensionAPI) {
       console.error(`Firstmate Calm: built-in ownership check unavailable. ${reason}`);
       return;
     }
+    const foreignCodemode = codemodeOwner(registered);
+    if (foreignCodemode) {
+      console.error(`Firstmate Calm: another extension (${foreignCodemode.path}) owns codemode; Calm's presentation is unavailable.`);
+    }
     for (const tool of wrappedBuiltIns) {
       const owner = registered.find((info) => info.name === tool.name)?.sourceInfo;
       if (owner && owner.source !== "builtin" && realpathOrSelf(owner.path) !== extensionRealFile) {
@@ -456,6 +515,7 @@ export default function (pi: ExtensionAPI) {
   }
 
   pi.on("session_start", (_event, ctx) => {
+    sessionStarted = true;
     reportBuiltInLosses();
     calmToolRowRepaints.clear();
     exportRendering = false;
@@ -518,6 +578,7 @@ export default function (pi: ExtensionAPI) {
   });
 
   pi.on("session_shutdown", (_event, ctx) => {
+    sessionStarted = false;
     agentRunActive = false;
     applyWorkingPresentation(ctx.ui);
   });

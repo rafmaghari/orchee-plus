@@ -679,8 +679,11 @@ export default function (pi: ExtensionAPI) {
       stockExportRendering: next.stockExportRendering === true,
     };
   });
+  // Newer Pi routes this tool through Calm's shared renderer resolver. Keep the
+  // existing self-renderer collapse only for Pi versions without that API.
+  const hasToolRendererResolver = "registerToolRenderer" in pi && typeof pi.registerToolRenderer === "function";
   const calmHides = (itemClass: Parameters<typeof calmTranscriptClassIsVisible>[0]): boolean =>
-    calmPresentation.active &&
+    !hasToolRendererResolver && calmPresentation.active &&
     !calmPresentation.stockExportRendering &&
     !calmTranscriptClassIsVisible(itemClass);
 

@@ -21,6 +21,20 @@ ok - Pi 1.3.0 /calm status reports lighthouse and its working widget reflows fro
 The same regression pins the renderer and animation lifecycle without a live session.
 [Calm mode](../calm.md#pi-regression-entry-points) owns the Pi presentation contract and regression entry points.
 
+## Pi Calm codemode rendering
+
+Verified on 2026-12-01 with Pi 1.7.0 on macOS arm64 in a private tmux session using an offline provider and Pi's native codemode tool:
+
+```sh
+bin/fm-test-run.sh tests/fm-calm-pi-extension.test.sh
+```
+
+```text
+ok - Pi 1.7.0 Calm collapses the native codemode script, nested calls, saved-image notice and raw output even when expanded, and restores them when switched off
+```
+
+[Calm mode](../calm.md#codemode-and-watcher-tool-rendering) owns the presentation contract.
+
 ## Polytoken worker lifecycle
 
 Verified on 2026-10-14 with Polytoken 0.9.0 on macOS arm64 using the tmux worker path.
