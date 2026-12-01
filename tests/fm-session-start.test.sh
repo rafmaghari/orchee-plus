@@ -15,8 +15,8 @@
 #     watcher ownership
 #   - status-tail bounding, default and FM_SESSION_START_STATUS_TAIL override
 #   - the per-line status-tail cap and its truncation marker
-#   - startup backlog composition: done rows dropped, every in-flight/held/
-#     blocked row kept whole, the dispatchable queued listing bounded with an
+#   - startup backlog composition: done rows dropped, all in-flight/blocked
+#     rows and held reasons retained, the dispatchable queued listing bounded with an
 #     exact disclosed remainder
 #   - orphan status logs whose task meta has already disappeared
 #   - per-task endpoint-liveness lines for a live and a dead recorded target,
@@ -184,12 +184,24 @@ case "${1:-}" in
         exit 9
         ;;
       *'--state in_flight'*)
-        task_header 1
-        printf '%s\n' '  compact-startup,in_flight,ship,firstmate,Compact startup digest,none,captain,captain choice pending'
+        if [ "${FM_FAKE_TASKS_AXI_EMPTY:-0}" = 1 ]; then
+          printf '%s\n' 'count: 0' 'tasks: 0 in-flight tasks in this backlog'
+        else
+          task_header 1
+          printf '%s\n' '  compact-startup,in_flight,ship,firstmate,Compact startup digest,none,captain,captain choice pending'
+        fi
         ;;
       *'--state held'*)
-        task_header 1
-        printf '%s\n' '  held-queued,queued,ship,firstmate,Held queued work,none,captain,captain choice pending'
+        if [ "${FM_FAKE_TASKS_AXI_EMPTY:-0}" = 1 ]; then
+          printf '%s\n' 'count: 0' 'tasks: 0 held tasks in this backlog'
+        elif [ "${FM_FAKE_TASKS_AXI_MALFORMED_HELD:-0}" = 1 ]; then
+          task_header 2
+          printf '%s\n' '  malformed,unexpected'
+        else
+          task_header 2
+          printf '%s\n' '  compact-startup,in_flight,ship,firstmate,Compact startup digest,none,captain,captain choice pending'
+          printf '%s\n' '  held-queued,queued,ship,firstmate,Held queued work,none,captain,"captain choice, including \"quotes\""'
+        fi
         ;;
       *'--state queued'*'--blocked'*)
         task_header 1
@@ -1136,8 +1148,14 @@ EOF
 
   assert_contains "$out" "Do NOT re-read any of them after reading this digest" \
     "the read-once contract lost its core instruction"
-  assert_contains "$out" "STARTUP TRUNCATED banner named the stage that would have printed it" \
+  assert_contains "$out" "Reconcile stages named by a STARTUP TRUNCATED banner" \
     "the read-once contract does not void itself for a stage that never ran"
+  assert_contains "$out" "when older or capped status history matters" \
+    "the contract lost its status-history exception"
+  assert_contains "$out" "bin/fm-tasks-axi.sh show <id> --full" \
+    "the contract lost its targeted task-body command"
+  assert_contains "$out" "bin/fm-startup-network.sh report for their verdict" \
+    "the contract lost its pending-network guidance"
   assert_contains "$out" "The READ-ONCE CONTRACT" \
     "the closing reminder does not point back at the contract"
 
@@ -2077,14 +2095,17 @@ EOF
   out=$(FM_FAKE_TASKS_AXI_LOG="$log" FM_FAKE_TASKS_AXI_READY=3 \
     run_session_start "$home" "$root" "$fakebin:$BASE_PATH")
 
-  assert_contains "$out" "compact backlog listing (tasks-axi; done rows omitted; every in-flight, held, and blocked row shown in full; ready queued bounded to 20; task bodies omitted)" \
+  assert_contains "$out" "compact backlog listing (tasks-axi; done rows omitted; in-flight and blocked rows complete; held reasons complete; ready queued bounded to 20; task bodies omitted)" \
     "compatible tasks-axi backend did not render the compact backlog listing"
   assert_contains "$out" "tasks[1]{id,state,kind,repo,title,blocked_by,hold_kind,hold_reason}:" \
     "tasks-axi compact listing omitted the expected structured field header"
   assert_contains "$out" "compact-startup,in_flight,ship,firstmate,Compact startup digest,none,captain,captain choice pending" \
     "tasks-axi compact listing omitted in-flight identity, state, or hold metadata"
-  assert_contains "$out" "held-queued,queued,ship,firstmate,Held queued work,none,captain,captain choice pending" \
-    "tasks-axi compact listing omitted a held row or its hold metadata"
+  assert_contains "$out" '"held-queued" hold_kind="captain" reason="captain choice, including \"quotes\"" blocked_by="none"' \
+    "tasks-axi compact listing omitted or corrupted the held reason"
+  assert_not_contains "$out" 'Held queued work' "held title was not compacted"
+  [ "$(printf '%s\n' "$out" | grep -c 'compact-startup,in_flight,ship')" -eq 1 ] \
+    || fail "the held listing repeated an in-flight item"
   assert_contains "$out" 'blocked-followup,queued,scout,firstmate,Follow compact startup,compact-startup,"-","-"' \
     "tasks-axi compact listing omitted blocked-by metadata"
   assert_contains "$out" "ready-3,queued,ship,firstmate,Ready item 3" \
@@ -2117,6 +2138,26 @@ EOF
   pass "compatible tasks-axi backlog rendering drops done rows and keeps every in-flight, held, and blocked row"
 }
 
+test_held_compaction_falls_back_on_unexpected_rows() {
+  local rec root home fakebin out
+  rec=$(new_world backlog-held-malformed)
+  IFS='|' read -r root home fakebin <<EOF
+$rec
+EOF
+  make_fake_toolchain "$fakebin"
+  make_fake_tasks_axi_compact "$fakebin"
+  make_fake_ps_claude "$fakebin"
+  write_long_body_backlog "$home/data/backlog.md"
+  out=$(FM_FAKE_TASKS_AXI_MALFORMED_HELD=1 run_session_start "$home" "$root" "$fakebin:$BASE_PATH")
+  assert_contains "$out" 'Held listing could not be compacted; showing it in full.' \
+    'malformed structured rows did not trigger the safe fallback'
+  assert_contains "$out" '  malformed,unexpected' 'safe fallback lost the unexpected row'
+  out=$(FM_FAKE_TASKS_AXI_EMPTY=1 run_session_start "$home" "$root" "$fakebin:$BASE_PATH")
+  assert_contains "$out" '(no additional held items)' 'empty held listing was not recognized'
+  assert_not_contains "$out" 'Held listing could not be compacted' 'empty held listing incorrectly triggered fallback'
+  pass 'unexpected held rows are shown in full and empty lists remain valid'
+}
+
 # The bound may only ever cut the dispatchable-now listing, and whatever it cuts
 # must be disclosed with an exact count and the command that shows the rest.
 test_backlog_queued_bound_discloses_its_remainder() {
@@ -2141,8 +2182,8 @@ EOF
   assert_contains "$out" "(4 more queued - bin/fm-tasks-axi.sh ready)" \
     "the bounded queued listing did not disclose an exact remainder and how to see it"
 
-  # The bound is for dispatchable work only: held and blocked rows stay whole.
-  assert_contains "$out" "held-queued,queued,ship,firstmate,Held queued work,none,captain,captain choice pending" \
+  # The bound is for dispatchable work only: held reasons and blocked rows remain visible.
+  assert_contains "$out" '"held-queued" hold_kind="captain" reason="captain choice, including \"quotes\"" blocked_by="none"' \
     "the queued bound swallowed a held row"
   assert_contains "$out" 'blocked-followup,queued,scout,firstmate,Follow compact startup,compact-startup,"-","-"' \
     "the queued bound swallowed a blocked row"
@@ -3190,6 +3231,9 @@ test_trace_context_effective_state_is_frozen_after_lock
 test_session_lock_concurrent_single_winner
 test_output_ordering_diagnostics_lead
 test_read_once_contract_is_stated_once_before_its_subject
+test_backlog_compact_tasks_axi_omits_bodies_and_keeps_metadata
+test_backlog_queued_bound_discloses_its_remainder
+test_held_compaction_falls_back_on_unexpected_rows
 test_herdr_backend_diagnostics_follow_real_session_start
 test_session_start_relaunches_missing_pi_secondmate
 test_deferred_relaunch_is_always_reported
@@ -3216,8 +3260,6 @@ test_composition_invokes_real_scripts
 test_branch_outcome_replay_respects_captain_barrier_and_lease_sweep
 test_non_pi_session_start_leaves_branch_state_untouched
 test_session_start_seeds_the_outcome_display_tail_while_away
-test_backlog_compact_tasks_axi_omits_bodies_and_keeps_metadata
-test_backlog_queued_bound_discloses_its_remainder
 test_backlog_compact_manual_backend_skips_indented_bodies
 test_backlog_compact_tasks_axi_unavailable_uses_manual_fallback
 test_fleet_digest_empty_fleet
