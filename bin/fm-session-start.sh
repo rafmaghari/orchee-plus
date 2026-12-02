@@ -251,6 +251,7 @@ DATA="${FM_DATA_OVERRIDE:-$FM_HOME/data}"
 CONFIG="${FM_CONFIG_OVERRIDE:-$FM_HOME/config}"
 COMPLETION_FILE="$STATE/.session-start-complete"
 AGENTS_BASELINE_FILE="$STATE/.session-start-agents-baseline"
+CONTEXT_BASELINE_FILE="$STATE/.session-start-context-baseline"
 
 REEMIT=0
 SESSION_SOURCE=
@@ -725,6 +726,47 @@ print_backlog_tasks_axi_compact() {
   print_backlog_manual_compact "$path" "fallback"
 }
 
+print_backlog_reemit() {
+  local path=$1 in_flight held blocked ready held_rows count
+  subsection "data/backlog.md"
+  if [ ! -s "$path" ]; then
+    if [ -f "$path" ]; then printf '(present, empty)\n'; else printf 'ABSENT\n'; fi
+    return
+  fi
+  if fm_tasks_axi_backend_available "$CONFIG" \
+    && in_flight=$(tasks-axi list --file "$path" --state in_flight --fields "$BACKLOG_FIELDS" 2>&1) \
+    && held=$(tasks-axi list --file "$path" --state held --fields "$BACKLOG_FIELDS" 2>&1) \
+    && blocked=$(tasks-axi list --file "$path" --state queued --blocked --fields "$BACKLOG_FIELDS" 2>&1) \
+    && ready=$(tasks-axi ready --file "$path" 2>&1) \
+    && held_rows=$(print_held_compact "$in_flight" "$held"); then
+    count=$(printf '%s\n' "$held" | awk '/^count: [0-9]+$/ {print $2; exit}')
+    if [ -n "$count" ]; then
+      printf 'in flight:\n%s\nblocked queued:\n%s\n' \
+        "$(printf '%s\n' "$in_flight" | fm_hold_reason_decode_stream | strip_axi_help)" \
+        "$(printf '%s\n' "$blocked" | fm_hold_reason_decode_stream | strip_axi_help)"
+      printf 'held: %s (list: bin/fm-tasks-axi.sh list --state held --fields %s)\n' "$count" "$BACKLOG_FIELDS"
+      printf '%s\n' "$ready" | awk '/^count: [0-9]+$/ {printf "ready: %s\n", $2; found=1; exit} END {if (!found) print "ready count unavailable - bin/fm-tasks-axi.sh ready"}'
+      print_backlog_pointer
+      return
+    fi
+  fi
+  # The manual format is also the safe fallback when tasks-axi is unavailable.
+  awk '
+    /^##[[:space:]]+/ { state=$0; next }
+    /^[-*][[:space:]]+/ && state ~ /^## In flight/ { flight++; print; next }
+    /^[-*][[:space:]]+/ && state ~ /^## Queued/ {
+      queued++
+      if ($0 ~ /blocked-by:/) { blocked++; print }
+      if ($0 ~ /[(]hold/) held++
+      next
+    }
+    /^[-*][[:space:]]+/ && state ~ /^## Done/ { done++ }
+    END { printf "in flight: %d; queued: %d; blocked: %d; held: %d; done: %d\n", flight, queued, blocked, held, done }
+  ' "$path" | fm_hold_reason_decode_stream markdown
+  printf 'Held rows: read data/backlog.md (or bin/fm-tasks-axi.sh list --state held --fields %s).\n' "$BACKLOG_FIELDS"
+  print_backlog_pointer
+}
+
 print_backlog_compact() {
   local path=$1 label=$2
   subsection "$label"
@@ -794,6 +836,39 @@ hash_file_sha256() {
   return 1
 }
 
+# Capture the context actually presented at startup. A missing or unreadable
+# baseline always causes a full re-emit rather than silently hiding changes.
+context_fingerprint() {
+  local file path digest
+  {
+    for file in projects.md captain.md captain-shared.md; do
+      path=$DATA/$file
+      if [ -f "$path" ]; then
+        digest=$(hash_file_sha256 "$path") || return 1
+      else
+        digest=ABSENT
+      fi
+      printf '%s %s\n' "$file" "$digest"
+    done
+    while IFS= read -r file; do
+      if [ -f "$DATA/$file" ]; then
+        digest=$(hash_file_sha256 "$DATA/$file") || return 1
+      else
+        digest=ABSENT
+      fi
+      printf '%s %s\n' "$file" "$digest"
+    done < <(fm_startup_memory_learnings_files "$DATA")
+  }
+}
+
+context_unchanged() {
+  local pid=$1 baseline current
+  [ -f "$CONTEXT_BASELINE_FILE" ] && [ ! -L "$CONTEXT_BASELINE_FILE" ] || return 1
+  baseline=$(cat "$CONTEXT_BASELINE_FILE") || return 1
+  current=$(context_fingerprint) || return 1
+  [ "$baseline" = "$(printf '%s\n%s' "$pid" "$current")" ]
+}
+
 # The baseline describes instructions this true session started with, not the
 # most recently emitted instructions. It is intentionally immutable for this
 # lock owner: every later stale-context rebuild needs the current file again.
@@ -834,7 +909,12 @@ agents_refresh_required() {  # <rebuilding-session-pid>
 
 print_agents_refresh_if_required() {  # <rebuilding-session-pid>
   local lock_pid=$1
-  agents_refresh_required "$lock_pid" || return 0
+  if ! agents_refresh_required "$lock_pid"; then
+    if [ "$REEMIT" -eq 1 ] && ! agents_baseline_drifted "$lock_pid"; then
+      printf 'AGENTS.md unchanged since session start: %s/AGENTS.md\n' "$FM_ROOT"
+    fi
+    return 0
+  fi
   section "CURRENT AGENTS.md - INSTRUCTION REFRESH"
   if [ -f "$FM_ROOT/AGENTS.md" ]; then
     cat <<'EOF'
@@ -849,8 +929,10 @@ EOF
 }
 
 AGENTS_START_HASH=
+CONTEXT_START_FINGERPRINT=
 if [ "$REEMIT" -eq 0 ] && [ "$SESSION_SOURCE" = startup ]; then
   AGENTS_START_HASH=$(hash_file_sha256 "$FM_ROOT/AGENTS.md" 2>/dev/null || true)
+  CONTEXT_START_FINGERPRINT=$(context_fingerprint 2>/dev/null || true)
 fi
 
 if [ "$REEMIT" -eq 1 ]; then
@@ -858,8 +940,7 @@ if [ "$REEMIT" -eq 1 ]; then
   # delivers only a short head inline (Claude: about 2,000 characters), and
   # CONTEXT prints last, so this cue is the part that must survive the spill.
   printf 'RE-EMIT CUE: if this output ends with "Output too large ... Full output saved to <path>",\n'
-  printf 'read that whole file now, before acting. Otherwise read data/captain.md, data/captain-shared.md,\n'
-  printf 'and data/learnings.md under %s now if any of them is missing below.\n' "$DATA"
+  printf 'read that whole file now, before acting. Unchanged context is identified below.\n'
   section "SESSION START (CONTEXT RE-EMIT) - $FM_HOME"
   printf 'This session already took the helm at its own startup and has only lost its\n'
   printf 'context. Lock ownership is re-verified and the durable records below are\n'
@@ -907,7 +988,7 @@ FM_HOME="$FM_HOME" FM_CONFIG_OVERRIDE="$CONFIG" "$SCRIPT_DIR/fm-role.sh" report 
 
 if [ "$READ_ONLY" -eq 0 ]; then
   if [ "$REEMIT" -eq 0 ]; then
-    rm -f "$COMPLETION_FILE" 2>/dev/null || true
+    rm -f "$COMPLETION_FILE" "$CONTEXT_BASELINE_FILE" 2>/dev/null || true
   fi
   fm_trace_context_session_start "$CONFIG" "$STATE/.trace-context-effective"
   # A full locked start publishes this home's current structured summary.
@@ -1089,7 +1170,11 @@ EOF
 # truncated tail must never take.
 stage fleet-state
 section "FLEET STATE"
-print_backlog_compact "$DATA/backlog.md" "data/backlog.md"
+if [ "$REEMIT" -eq 1 ]; then
+  print_backlog_reemit "$DATA/backlog.md"
+else
+  print_backlog_compact "$DATA/backlog.md" "data/backlog.md"
+fi
 
 subsection "Work under way (state/*.meta)"
 META_FOUND=0
@@ -1219,11 +1304,16 @@ fi
 # take (see this file's ORDERING note).
 stage context
 section "CONTEXT"
-print_file_or_absent "$DATA/projects.md" "data/projects.md"
-print_file_or_absent "$DATA/secondmates.md" "data/secondmates.md"
-print_file_or_absent "$DATA/captain.md" "data/captain.md"
-print_file_or_absent "$DATA/captain-shared.md" "data/captain-shared.md (shared, main-authoritative, read-only in secondmate homes)"
-print_learnings
+if [ "$REEMIT" -eq 1 ] && context_unchanged "$REBUILDING_SESSION_PID"; then
+  printf 'Projects, captain preferences and learnings unchanged since session start: %s (projects.md, captain.md, captain-shared.md, learnings.md or learnings/).\n' "$DATA"
+  print_file_or_absent "$DATA/secondmates.md" "data/secondmates.md"
+else
+  print_file_or_absent "$DATA/projects.md" "data/projects.md"
+  print_file_or_absent "$DATA/secondmates.md" "data/secondmates.md"
+  print_file_or_absent "$DATA/captain.md" "data/captain.md"
+  print_file_or_absent "$DATA/captain-shared.md" "data/captain-shared.md (shared, main-authoritative, read-only in secondmate homes)"
+  print_learnings
+fi
 if [ -e "$CONFIG/pr-follow" ]; then
   printf 'PR following is enabled: for follow or unfollow requests, read %s/docs/configuration.md (Explicit PR follows).\n' "$FM_ROOT"
 fi
@@ -1284,6 +1374,15 @@ if [ "$READ_ONLY" -eq 0 ] && [ "$REEMIT" -eq 0 ]; then
   else
     [ -z "$COMPLETION_TMP" ] || rm -f "$COMPLETION_TMP" 2>/dev/null || true
     printf '\nSESSION_START_COMPLETION: not recorded - the next clear or compact will run a full startup.\n'
+  fi
+  if [ "$SESSION_SOURCE" = startup ] && [ "$COMPLETION_RECORDED" -eq 1 ] && [ -n "$CONTEXT_START_FINGERPRINT" ]; then
+    CONTEXT_TMP=$(mktemp "$STATE/.session-start-context.XXXXXX" 2>/dev/null || true)
+    if [ -n "$CONTEXT_TMP" ]; then
+      if ! printf '%s\n%s\n' "$COMPLETION_PID" "$CONTEXT_START_FINGERPRINT" > "$CONTEXT_TMP" \
+        || ! mv -f "$CONTEXT_TMP" "$CONTEXT_BASELINE_FILE"; then
+        rm -f "$CONTEXT_TMP"
+      fi
+    fi
   fi
   if [ "$SESSION_SOURCE" = startup ] && [ "$COMPLETION_RECORDED" -eq 1 ] && [ -n "$AGENTS_START_HASH" ]; then
     if ! write_agents_baseline "$COMPLETION_PID" "$AGENTS_START_HASH"; then
